@@ -3,7 +3,7 @@
 #include <array>
 #include <cstddef>
 
-static_assert(sizeof(Vertex) == 2 * sizeof(glm::vec3));
+static_assert(sizeof(Vertex) == 2 * sizeof(glm::vec3) + sizeof(glm::vec2));
 
 inline vk::VertexInputBindingDescription getBindingDescription()
 {
@@ -14,7 +14,7 @@ inline vk::VertexInputBindingDescription getBindingDescription()
     };
 }
 
-inline std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptions()
+inline std::array<vk::VertexInputAttributeDescription, 3> getAttributeDescriptions()
 {
     return {{
         {
@@ -28,6 +28,12 @@ inline std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptio
             .binding = 0,
             .format = vk::Format::eR32G32B32Sfloat,
             .offset = offsetof(Vertex, color)
+        },
+        {
+            .location = 2,
+            .binding = 0,
+            .format = vk::Format::eR32G32Sfloat,
+            .offset = offsetof(Vertex, texCoord)
         }
     }};
 }

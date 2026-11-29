@@ -3,6 +3,7 @@
 #include "resource/resource_models.hpp"
 #include "component/component_movement.hpp"
 #include "component/component_any.hpp"
+#include "component/component_mesh_renderer.hpp"
 
 void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& scene)
 {
@@ -16,8 +17,14 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
             createCone(.3f, .4f)
     ));
     auto coneMesh = resourceManager.getResource<ResourceMesh>("cone");
-    auto ref = resourceManager.getMeshes();
+    auto ref = resourceManager.getResourcesByType<ResourceMesh>();
     vkEngine.loadMeshes(ref);
+
+    auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{0, 255, 0});
+    auto textureTexture = resourceManager.load<ResourceTexture>("texture", "../assets/textures/texture_raw.ppm");
+    auto textures = resourceManager.getResourcesByType<ResourceTexture>();
+    vkEngine.loadTextures(textures);
+
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>();
@@ -25,7 +32,7 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     camera.addComponent<CompoenentMovement>();
 
     auto& mesh1 = scene.createEntity();
-    mesh1.addComponent<ComponentMesh>()->setMesh(cubeMesh);
+    mesh1.addComponent<ComponentMeshRenderer>(cubeMesh, textureDefault.get());
     mesh1.addComponent<ComponentTransform>()->setPosition({0.f, -0.5f, -5.5f});
     mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -34,7 +41,7 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     });
 
     auto& mesh2 = scene.createEntity();
-    mesh2.addComponent<ComponentMesh>()->setMesh(cubeMesh);
+    mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, textureTexture.get());
     mesh2.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, -10.5f});
     mesh2.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -43,7 +50,7 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     });
 
     auto& mesh3 = scene.createEntity();
-    mesh3.addComponent<ComponentMesh>()->setMesh(coneMesh);
+    mesh3.addComponent<ComponentMeshRenderer>(coneMesh, textureTexture.get());
     mesh3.addComponent<ComponentTransform>()->setPosition({-.4f, 0.f, -10.5f});
     mesh3.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();

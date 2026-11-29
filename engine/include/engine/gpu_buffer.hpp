@@ -10,3 +10,10 @@ struct GpuBuffer
     uint32_t count = 0;
     void* mapped = nullptr;
 };
+
+struct GpuImage
+{
+    vk::raii::DeviceMemory imageMemory = nullptr;
+    vk::raii::Image image = nullptr;
+    vk::raii::ImageView imageView = nullptr;
+};

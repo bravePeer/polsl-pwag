@@ -17,9 +17,9 @@
 #include "engine/context.hpp"
 
 #include "engine/culling.hpp"
-#include "engine/buffer_creator.hpp"
 #include "resource/resource_manager.hpp"
 
+#include "engine/buffer_creator.hpp"
 #include "engine/renderer.hpp"
 #include "engine/vertex_layout.hpp"
 
@@ -54,10 +54,7 @@ public:
         createImageViews();
         createCommandPool();
 
-//   @todo Add texture
-//         createTextureImage();
-//         createTextureImageView();
-//         createTextureSampler();
+        createTextureSampler();
 
         createCommandBuffer();
         createSyncObjects();
@@ -97,6 +94,16 @@ public:
         gpuLoader.loadMeshes(meshes);
     }
     
+    void loadTextures(std::vector<ResourceTexture*>& textures)
+    {
+        if(textures.empty())
+        {
+            throw std::runtime_error("Need at least one texture!");
+        }
+        gpuLoader.loadTextures(textures);
+        bufferCreator.setTextureImage(gpuLoader.getTextureImage());
+    }
+
     vk::raii::ImageView createImageView(const vk::Image& image, const vk::Format format)
     {
         vk::ImageViewCreateInfo imageViewInfo = {
@@ -113,11 +120,6 @@ public:
         };
 
         return vk::raii::ImageView(device, imageViewInfo);
-    }
-
-    void createTextureImageView()
-    {
-        
     }
     
     void createTextureSampler()
@@ -137,6 +139,7 @@ public:
         };
 
         textureSampler = vk::raii::Sampler(device, samplerInfo);
+        bufferCreator.setImageSampler(&textureSampler);
     }
 
     void init();
@@ -150,7 +153,7 @@ public:
             .device = device,
             .physicalDevice = physicalDevice,
             .queue = queue,
-            .commandPool = commandPool
+            .commandPool = commandPool,
         };
     }
 
@@ -259,12 +262,12 @@ private:
     
     vk::raii::CommandPool commandPool = nullptr;
     vk::raii::CommandBuffer commandBuffer = nullptr;
-    vk::raii::ImageView    textureImageView   = nullptr;
     vk::raii::Sampler      textureSampler     = nullptr;
     bool framebufferResized = false;
 
     ResourceManager* resourceManager = nullptr;
 
+    vk::raii::ImageView textureImageView = nullptr; /// @todo Temporary here
     BufferCreator bufferCreator;
     GpuLoader gpuLoader;
     Renderer renderer;
@@ -411,24 +414,31 @@ private:
 
         // Check if all required physicalDevice extensions are available
         auto availableDeviceExtensions = physicalDevice.enumerateDeviceExtensionProperties();
-        bool supportsAllRequiredExtensions =
-            std::ranges::all_of( requiredDeviceExtension,
-                                [&availableDeviceExtensions]( auto const & requiredDeviceExtension )
-                                {
-                                return std::ranges::any_of( availableDeviceExtensions,
-                                                            [requiredDeviceExtension]( auto const & availableDeviceExtension )
-                                                            { return strcmp( availableDeviceExtension.extensionName, requiredDeviceExtension ) == 0; } );
-                                } );
+        bool supportsAllRequiredExtensions = std::ranges::all_of(
+            requiredDeviceExtension,
+            [&availableDeviceExtensions](auto const & requiredDeviceExtension) {
+                return std::ranges::any_of(
+                    availableDeviceExtensions,
+                    [requiredDeviceExtension](auto const & availableDeviceExtension) {
+                        return strcmp( availableDeviceExtension.extensionName, requiredDeviceExtension ) == 0; 
+                    }
+                );
+            } 
+        );
 
         // Check if the physicalDevice supports the required features (shader draw parameters, dynamic rendering and extended dynamic state)
-        auto features                 = physicalDevice.template getFeatures2<vk::PhysicalDeviceFeatures2,
-                                                                            vk::PhysicalDeviceVulkan11Features,
-                                                                            vk::PhysicalDeviceVulkan13Features,
-                                                                            vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
-        bool supportsRequiredFeatures = features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
-                                        features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
-                                        features.template get<vk::PhysicalDeviceVulkan13Features>().synchronization2 &&
-                                        features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
+        auto features = physicalDevice.template getFeatures2<
+            vk::PhysicalDeviceFeatures2,
+            vk::PhysicalDeviceVulkan11Features,
+            vk::PhysicalDeviceVulkan13Features,
+            vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+            >();
+
+        bool supportsRequiredFeatures = 
+            features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters 
+            && features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering
+            && features.template get<vk::PhysicalDeviceVulkan13Features>().synchronization2
+            && features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
                                 
 
         // Return true if the physicalDevice meets all the criteria
@@ -476,13 +486,13 @@ private:
             vk::PhysicalDeviceVulkan13Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT> 
             featureChain = {
-                {},                                    // vk::PhysicalDeviceFeatures2
+                {.features = {.samplerAnisotropy = true }},                                    // vk::PhysicalDeviceFeatures2
                 {.shaderDrawParameters = true},        // vk::PhysicalDeviceVulkan11Features
                 {.synchronization2 = true, .dynamicRendering = true},            // vk::PhysicalDeviceVulkan13Features
                 {.extendedDynamicState = true}         // vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
             };
 
-        // create a Device
+        // Create a Device
         float queuePriority = 0.5f;
         vk::DeviceQueueCreateInfo deviceQueueCreateInfo{
             .queueFamilyIndex = queueIndex, 
@@ -586,7 +596,7 @@ private:
         for (const auto& image : swapChainImages)
         {
             imageViewCreateInfo.image = image;
-            swapChainImageViews.emplace_back( device, imageViewCreateInfo );
+            swapChainImageViews.emplace_back( device, imageViewCreateInfo);
         }
     }
 
@@ -669,9 +679,10 @@ private:
             .size = sizeof(PushConstant)
         };
 
+        const auto& setLayouts = bufferCreator.getDescriptorSetLayouts();
         vk::PipelineLayoutCreateInfo pipelineLayoutInfo{ 
-            .setLayoutCount = 1, 
-            .pSetLayouts = &*bufferCreator.getDescriptorSetLayout(),
+            .setLayoutCount = setLayouts.size(),
+            .pSetLayouts = setLayouts.data(),
             .pushConstantRangeCount = 1,
             .pPushConstantRanges = &pushRange
         };
@@ -756,9 +767,6 @@ private:
         commandBuffer.pipelineBarrier2(dependency_info);
     }
 
-    // BufferCreator* bufferCreator = nullptr;
-    // Renderer* renderer = nullptr;
-
     void updateUniformBuffer(uint32_t currentImage)
     {
         bufferCreator.updateUbo(currentImage);
@@ -808,14 +816,14 @@ private:
                 static_cast<float>(swapChainExtent.height), 
                 static_cast<float>(swapChainExtent.width), 
                 -static_cast<float>(swapChainExtent.height), 
-                0.0f, 
+                0.0f,
                 1.0f
             }
         );
         commandBuffer.setScissor(0, vk::Rect2D{{0, 0}, swapChainExtent});
         
         PushConstant pc{
-            .flags = 8
+            .flags = 4
         };
         
         commandBuffer.pushConstants<PushConstant>(

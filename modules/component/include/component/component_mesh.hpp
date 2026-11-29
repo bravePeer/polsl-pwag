@@ -24,8 +24,6 @@ public:
     {
         uboOffset = uboOffsett;
     }
-protected:
-    
 
 private:
     ResourceMesh* mesh = nullptr;

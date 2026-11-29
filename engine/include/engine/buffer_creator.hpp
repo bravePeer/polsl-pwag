@@ -7,8 +7,9 @@
 #include "engine/ubo.hpp"
 #include "resource/resource.hpp"
 #include "component/entity.hpp"
-#include "component/component_mesh.hpp"
+#include "component/component_mesh_renderer.hpp"
 #include "component/component_transform.hpp"
+#include <algorithm>
 
 /// @brief Create VMA (Vulkan Memory Allocator)
 class BufferCreator
@@ -29,7 +30,7 @@ public:
         size_t i = 0;
         for(auto& entity : entities)
         {
-            auto mesh = entity->getComponent<ComponentMesh>();
+            auto mesh = entity->getComponent<ComponentMeshRenderer>();
             auto transform = entity->getComponent<ComponentTransform>();
             if(mesh && transform)
             {
@@ -42,6 +43,20 @@ public:
                 i++;
             }
         }
+    }
+
+    void setImageSampler(vk::raii::Sampler* sampler)
+    {
+        textureSampler = sampler;
+    }
+
+    void setTextureImage(const std::vector<GpuImage>& gpuImages)
+    {
+        for(auto& gpuImage : gpuImages)
+        {
+            textureViews.push_back(&gpuImage.imageView);
+        }
+        // textureView = imageView;
     }
 
     GpuBuffer createBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
@@ -64,56 +79,139 @@ public:
         return std::move(buffer);
     }
 
-    void createDescriptorSet()
+    void createDescriptorSetLayout()
     {
-        vk::DescriptorSetLayoutBinding uboLayoutBinding{
-		    .binding = 0, 
-            .descriptorType = vk::DescriptorType::eUniformBufferDynamic, 
-            .descriptorCount = 1,
-            .stageFlags = vk::ShaderStageFlagBits::eVertex
+        std::array<vk::DescriptorSetLayoutBinding, 1> uboBinding = {{
+            {
+                .binding = 0, 
+                .descriptorType = vk::DescriptorType::eUniformBufferDynamic, 
+                .descriptorCount = 1,
+                .stageFlags = vk::ShaderStageFlagBits::eVertex    
+            }
+        }};
+        vk::DescriptorSetLayoutCreateInfo uboLayoutInfo{
+            .bindingCount = static_cast<uint32_t>(uboBinding.size()),
+            .pBindings = uboBinding.data()
         };
+        uboDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkContext.device, uboLayoutInfo);
 
-        vk::DescriptorPoolSize poolSize = {
-            .type = vk::DescriptorType::eUniformBufferDynamic, 
-            .descriptorCount = 1
+        std::array<vk::DescriptorSetLayoutBinding, 1> texturesBinding = {{
+            {
+                .binding = 0, 
+                .descriptorType = vk::DescriptorType::eCombinedImageSampler, 
+                .descriptorCount = 1,
+                .stageFlags = vk::ShaderStageFlagBits::eFragment
+            }
+        }};
+        vk::DescriptorSetLayoutCreateInfo textureLayoutInfo{
+            .bindingCount = static_cast<uint32_t>(texturesBinding.size()),
+            .pBindings = texturesBinding.data()
         };
+        textureDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkContext.device, textureLayoutInfo);
+    }
+
+    void createDescriptorPool()
+    {
+        std::array<vk::DescriptorPoolSize, 2> poolSize = {{
+            {
+                .type = vk::DescriptorType::eUniformBufferDynamic,  
+                .descriptorCount = 1 /// @todo Add max frame in flight
+            },
+            {
+                .type = vk::DescriptorType::eCombinedImageSampler,
+                .descriptorCount = std::max(static_cast<uint32_t>(textureViews.size()), 1u) /// @todo Add max frame in flight
+            }
+        }};
         vk::DescriptorPoolCreateInfo poolInfo{ 
             .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, 
-            .maxSets = 1, 
-            .poolSizeCount = 1,
-            .pPoolSizes = &poolSize
+            .maxSets = 1 /* ubo set */ + static_cast<uint32_t>(textureViews.size()) /* texture sets */,  /// @todo Add max frame in flight
+            .poolSizeCount = static_cast<uint32_t>(poolSize.size()),
+            .pPoolSizes = poolSize.data()
         };
         descriptorPool = vk::raii::DescriptorPool(vkContext.device, poolInfo);
+    }
 
-        vk::DescriptorSetLayoutCreateInfo layoutInfo{
-            .bindingCount = 1, 
-            .pBindings = &uboLayoutBinding
-        };
-        descriptorSetLayout = vk::raii::DescriptorSetLayout(vkContext.device, layoutInfo);
-
+    void allocateUboSet()
+    {
         vk::DescriptorSetAllocateInfo allocInfo{
             .descriptorPool = *descriptorPool,
             .descriptorSetCount = 1,
-            .pSetLayouts = &(*descriptorSetLayout)
+            .pSetLayouts = &(*uboDescriptorSetLayout)
         };
 
-        descriptorSets = std::move(vkContext.device.allocateDescriptorSets(allocInfo).front());
+        /// @todo Add frames in flight
+        uboDescriptorSet = std::move(vkContext.device.allocateDescriptorSets(allocInfo).front());
         vk::DescriptorBufferInfo bufferInfo{
             .buffer = buffer.buffer, 
             .offset = 0, 
             .range = sizeof(UniformBufferObject)
         };
-        vk::WriteDescriptorSet descriptorWrite{   
-            .dstSet          = *descriptorSets,
+
+        vk::WriteDescriptorSet descriptorWrite = {
+            .dstSet          = *uboDescriptorSet, /// @todo Change to frames in flight
             .dstBinding      = 0,
             .dstArrayElement = 0,
             .descriptorCount = 1,
             .descriptorType  = vk::DescriptorType::eUniformBufferDynamic,
             .pBufferInfo     = &bufferInfo
         };
+
         vkContext.device.updateDescriptorSets(descriptorWrite, {});
+    }
+
+    /// @todo Add frames in flight
+    void allocateTextureSets()
+    {
+        if(textureViews.empty())
+        {
+            return;
+        }
+        const auto texturesCount = static_cast<uint32_t>(textureViews.size());
+
+        std::vector<vk::DescriptorSetLayout> layouts(texturesCount, *textureDescriptorSetLayout);
+
+        vk::DescriptorSetAllocateInfo allocInfo{
+            .descriptorPool = *descriptorPool,
+            .descriptorSetCount = texturesCount,
+            .pSetLayouts = layouts.data()
+        };
+        textureDescriptorSets = vkContext.device.allocateDescriptorSets(allocInfo);
 
 
+        std::vector<vk::DescriptorImageInfo> imageInfos;
+        std::vector<vk::WriteDescriptorSet> descriptorWrites;
+        imageInfos.reserve(texturesCount);
+        descriptorWrites.reserve(texturesCount);
+
+        for(uint32_t i = 0; i < texturesCount; i++)
+        {
+            imageInfos.push_back({
+                .sampler = *textureSampler,
+                .imageView = *textureViews[i],
+                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+            });
+
+            descriptorWrites.push_back({
+                .dstSet          = *textureDescriptorSets[i], /// @todo Change to frames in flight
+                .dstBinding      = 0,
+                .dstArrayElement = 0,
+                .descriptorCount = 1,
+                .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+                .pImageInfo      = &imageInfos.back()
+
+            });
+        }
+        
+        vkContext.device.updateDescriptorSets(descriptorWrites, {});
+    }
+
+    void createDescriptorSet()
+    {
+        createDescriptorSetLayout();
+        createDescriptorPool();
+        allocateUboSet();
+        allocateTextureSets();
+        setLayouts = {uboDescriptorSetLayout, textureDescriptorSetLayout};
     }
 
     void createBuffers()
@@ -158,7 +256,7 @@ public:
         std::memcpy(static_cast<uint8_t*>(buffer.mapped) + offset(frame, obj), &data, sizeof(data));
     }
 
-    void set(glm::mat4 const& tview, glm::mat4 tproj)
+    void set(const glm::mat4& tview, const glm::mat4& tproj)
     {
         view = tview;
         proj = tproj;
@@ -182,14 +280,19 @@ public:
         return components.size();
     }
 
-    vk::raii::DescriptorSet& getDescriptorSets()
+    vk::raii::DescriptorSet& getUboDescriptorSets()
     {
-        return descriptorSets;
+        return uboDescriptorSet;
     }
 
-    vk::raii::DescriptorSetLayout& getDescriptorSetLayout()
+    vk::raii::DescriptorSet& getTextureDescriptorSets(uint32_t index)
     {
-        return descriptorSetLayout;
+        return textureDescriptorSets[index];
+    }
+
+    const std::array<vk::DescriptorSetLayout, 2>& getDescriptorSetLayouts() const
+    {
+        return setLayouts;
     }
 
     void bindUboOffsets()
@@ -200,9 +303,11 @@ public:
         }
     }
 private:
+    vk::raii::Sampler* textureSampler = nullptr;
+
     struct ObjSomeStruct
     {
-        ComponentMesh* mesh;
+        ComponentMeshRenderer* mesh;
         ComponentTransform* transform;
         size_t index;
     };
@@ -211,12 +316,21 @@ private:
     std::vector<ObjSomeStruct> components;
 
     size_t stride;
-    vk::raii::DescriptorSetLayout descriptorSetLayout = nullptr;
+    vk::raii::DescriptorSetLayout uboDescriptorSetLayout = nullptr;
+    vk::raii::DescriptorSetLayout textureDescriptorSetLayout = nullptr;
     vk::raii::DescriptorPool descriptorPool = nullptr;
     GpuBuffer buffer;
 
     glm::mat4 view;
     glm::mat4 proj;
 
-    vk::raii::DescriptorSet descriptorSets = nullptr;
+    vk::raii::DescriptorSet uboDescriptorSet = nullptr;
+    std::vector<vk::raii::DescriptorSet> textureDescriptorSets;
+
+    // const vk::raii::ImageView* textureView = nullptr;
+    std::vector<const vk::raii::ImageView*> textureViews;
+
+    std::array<vk::DescriptorSetLayout, 2> setLayouts{};
+
+
 };

@@ -49,7 +49,7 @@ public:
         }
     }
 
-    ResourceMeshLocation& getMeshLocation()
+    const ResourceMeshLocation& getMeshLocation() const
     {
         return meshLocation;
     }

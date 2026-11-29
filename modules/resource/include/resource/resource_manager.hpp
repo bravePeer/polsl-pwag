@@ -180,18 +180,21 @@ public:
         refCounts.clear();
     }
 
-    std::vector<ResourceMesh*> getMeshes()
+    template<typename T>
+    std::vector<T*> getResourcesByType()
     {
-        std::vector<ResourceMesh*> ret;
-        auto itm = resources.find(std::type_index(typeid(ResourceMesh)));
+        std::vector<T*> ret;
+        auto itm = resources.find(std::type_index(typeid(T)));
         if(itm == resources.end())
         { /// If no mesh resource then nothing to do
             return ret;
         }
 
-        for(auto& it : itm->second)
+        const auto& [index, res] = *itm;
+
+        for(const auto& [name, r] : res)
         {
-            auto mesh = static_cast<ResourceMesh*>(it.second.get());
+            auto mesh = static_cast<T*>(r.get());
             ret.push_back(mesh);
         }
 

@@ -4,14 +4,15 @@
 #include "engine/buffer_creator.hpp"
 #include "component/entity.hpp"
 #include "component/component_mesh.hpp"
+#include "component/component_mesh_renderer.hpp"
 #include <vulkan/vulkan_raii.hpp>
 #include "resource/resource_manager.hpp"
 #include "engine/gpu_loader.hpp"
+#include <algorithm>
 
 class Renderer
 {
 public:
-
     Renderer(VulkanContext vkContext, BufferCreator& buffCreator, GpuLoader& gpuLoader)
     : vkContext(vkContext), buffCreator(buffCreator), gpuLoader(gpuLoader)
     { }
@@ -21,15 +22,50 @@ public:
         resourceManager = rm;
     }
  
-    void addEntities(std::vector<Entity*> entitiesToRender)
+    // Most expensive, rare change
+    // 1. pipeline / shader
+    // 2. material / texture
+    // 3. mesh
+    // 4. object
+    struct DrawItem
     {
-        meshesReadyToRender.clear();
+        struct Object
+        {
+            uint32_t uboOffset;
+            uint32_t indicesCount;
+            uint32_t indexOffset;
+            int32_t vertexOffset;
+        };
+
+        const ResourceTexture* texture = nullptr;
+        const ResourceMesh* mesh = nullptr;
+        Object obj;
+    };
+
+    void addEntities(const std::vector<Entity*>& entitiesToRender)
+    {
+        drawItems.clear();
         for(auto& entity : entitiesToRender)
         {
-            auto componenet = entity->getComponent<ComponentMesh>();
-            auto resource = componenet->getMesh();
-            meshesReadyToRender[resource].push_back(componenet);
+            const auto& meshRender = entity->getComponent<ComponentMeshRenderer>();
+            const auto& [mesh, texture] = meshRender->getMeshTexture();
+            const auto& meshLocation = mesh->getMeshLocation();
+
+            drawItems.push_back({
+                .texture = texture,
+                .mesh = mesh,
+                .obj = {
+                    .uboOffset = meshRender->getUboOffests(),
+                    .indicesCount = static_cast<uint32_t>(meshLocation.indicesCount),
+                    .indexOffset = static_cast<uint32_t>(meshLocation.indexOffset),
+                    .vertexOffset = static_cast<int32_t>(meshLocation.vertexOffset),
+                }
+            });
         }
+
+        std::ranges::sort(drawItems, {}, [](const DrawItem& d) {
+            return std::pair(d.texture->getIndex(), d.obj.indexOffset);
+        });
     }
 
     void renderMeshes(vk::raii::CommandBuffer& commandBuffer, vk::raii::PipelineLayout& pipelineLayout)
@@ -42,33 +78,42 @@ public:
         auto& veticesBuffer = gpuLoader.getVertexBuffer();
         auto& indicesBuffer = gpuLoader.getIndexBuffer();
         
+        /// Load all verticies and indicies
         commandBuffer.bindVertexBuffers(0, *veticesBuffer.buffer, {0});
         commandBuffer.bindIndexBuffer(*indicesBuffer.buffer, 0, vk::IndexType::eUint32);
 
-        for(auto& meshes : meshesReadyToRender)
-        {
-            auto& meshLocation = meshes.first->getMeshLocation();
+        vk::raii::DescriptorSet* lastTextureSet = nullptr;
 
-            for(auto& obj : meshes.second)
+        for(auto& drawItem : drawItems)
+        {
+            auto* set = &buffCreator.getTextureDescriptorSets(drawItem.texture->getIndex());
+            if(set != lastTextureSet)
             {
-                const uint32_t offset = obj->getUboOffests();
                 commandBuffer.bindDescriptorSets(
                     vk::PipelineBindPoint::eGraphics,
                     pipelineLayout, 
-                    0,
-                    *buffCreator.getDescriptorSets(), 
-                    offset
+                    1,
+                    **set, 
+                    {}
                 );
-                
-                commandBuffer.drawIndexed(
-                    meshLocation.indicesCount, 
-                    1, 
-                    meshLocation.indexOffset, 
-                    meshLocation.vertexOffset, 
-                    0
-                );
-
+                lastTextureSet = set;
             }
+
+            commandBuffer.bindDescriptorSets(
+                vk::PipelineBindPoint::eGraphics,
+                pipelineLayout, 
+                0,
+                *buffCreator.getUboDescriptorSets(), 
+                drawItem.obj.uboOffset
+            );
+
+            commandBuffer.drawIndexed(
+                drawItem.obj.indicesCount, 
+                1, 
+                drawItem.obj.indexOffset, 
+                drawItem.obj.vertexOffset, 
+                0
+            );
         }
     }
 
@@ -76,7 +121,8 @@ private:
     VulkanContext vkContext;
     BufferCreator& buffCreator;
     GpuLoader& gpuLoader;
-    
-    std::unordered_map<ResourceMesh*, std::vector<ComponentMesh*>> meshesReadyToRender;
+
+    std::vector<DrawItem> drawItems;
+
     ResourceManager* resourceManager = nullptr;
 };
