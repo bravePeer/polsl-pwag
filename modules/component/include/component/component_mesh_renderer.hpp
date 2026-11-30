@@ -49,5 +49,5 @@ public:
 private:
     ResourceMesh* mesh = nullptr;
     ResourceTexture* texture = nullptr;
-    uint32_t uboOffset;
+    uint32_t uboOffset = 0;
 };

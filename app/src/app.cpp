@@ -4,6 +4,8 @@
 #include "component/component_movement.hpp"
 #include "component/component_any.hpp"
 #include "component/component_mesh_renderer.hpp"
+#include "resource/resource_material.hpp"
+#include "resource/parser/parser_obj.hpp"
 
 void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& scene)
 {
@@ -17,6 +19,12 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
             createCone(.3f, .4f)
     ));
     auto coneMesh = resourceManager.getResource<ResourceMesh>("cone");
+    
+
+    auto objMonkey = loadObj("../assets/models/monkey/out/monkey.obj", resourceManager, "obj_monkey").get();
+    auto objCube = loadObj("../assets/models/cube/out/cube.obj", resourceManager, "obj_cube").get();
+    auto objSimplePlane = loadObj("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane").get();
+
     auto ref = resourceManager.getResourcesByType<ResourceMesh>();
     vkEngine.loadMeshes(ref);
 
@@ -32,13 +40,13 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     camera.addComponent<CompoenentMovement>();
 
     auto& mesh1 = scene.createEntity();
-    mesh1.addComponent<ComponentMeshRenderer>(cubeMesh, textureDefault.get());
+    mesh1.addComponent<ComponentMeshRenderer>(objSimplePlane, textureDefault.get());
     mesh1.addComponent<ComponentTransform>()->setPosition({0.f, -0.5f, -5.5f});
-    mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
-        auto transform = comp->getOwner()->getComponent<ComponentTransform>();
-        const float angle = 3.141f * deltaTime / 2;
-        transform->rotate(angle, glm::vec3(0.f, 1.f, 1.f));
-    });
+    // mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
+    //     auto transform = comp->getOwner()->getComponent<ComponentTransform>();
+    //     const float angle = 3.141f * deltaTime / 2;
+    //     transform->rotate(angle, glm::vec3(0.f, 1.f, 1.f));
+    // });
 
     auto& mesh2 = scene.createEntity();
     mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, textureTexture.get());

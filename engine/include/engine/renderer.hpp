@@ -3,7 +3,6 @@
 #include "engine/context.hpp"
 #include "engine/buffer_creator.hpp"
 #include "component/entity.hpp"
-#include "component/component_mesh.hpp"
 #include "component/component_mesh_renderer.hpp"
 #include <vulkan/vulkan_raii.hpp>
 #include "resource/resource_manager.hpp"
