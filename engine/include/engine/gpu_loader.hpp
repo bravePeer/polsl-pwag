@@ -101,6 +101,38 @@ public:
         return gpuImages;
     }
 
+        std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(uint32_t width, uint32_t height, vk::Format format, vk::ImageTiling tiling, vk::ImageUsageFlags usage, vk::MemoryPropertyFlags properties)
+    {
+        const auto& device = vkContext.device;
+        vk::ImageCreateInfo imageInfo = {
+            .imageType = vk::ImageType::e2D,
+            .format = format,
+            .extent = {
+                .width = width, 
+                .height = height, 
+                .depth = 1
+            },
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .samples = vk::SampleCountFlagBits::e1,
+            .tiling = tiling,
+            .usage = usage,
+            .sharingMode = vk::SharingMode::eExclusive
+        };
+
+        vk::raii::Image image = vk::raii::Image(device, imageInfo);
+
+        vk::MemoryRequirements memRequirements = image.getMemoryRequirements();
+        vk::MemoryAllocateInfo allocInfo = {
+            .allocationSize  = memRequirements.size,
+            .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
+        };
+        vk::raii::DeviceMemory imageMemory = vk::raii::DeviceMemory(device, allocInfo);
+        image.bindMemory(imageMemory, 0);
+
+        return {std::move(image), std::move(imageMemory)};
+    }
+
 private:
     VulkanContext vkContext;
 
@@ -165,7 +197,7 @@ private:
                 .levelCount = 1,
                 .baseArrayLayer  = 0,
                 .layerCount = 1
-            }
+            },
         };
         return vk::raii::ImageView(vkContext.device, viewInfo);
     }
@@ -295,38 +327,6 @@ private:
         };
 
         commandBuffer.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal, region);
-    }
-
-    std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(uint32_t width, uint32_t height, vk::Format format, vk::ImageTiling tiling, vk::ImageUsageFlags usage, vk::MemoryPropertyFlags properties)
-    {
-        const auto& device = vkContext.device;
-        vk::ImageCreateInfo imageInfo = {
-            .imageType = vk::ImageType::e2D,
-            .format = format,
-            .extent = {
-                .width = width, 
-                .height = height, 
-                .depth = 1
-            },
-            .mipLevels = 1,
-            .arrayLayers = 1,
-            .samples = vk::SampleCountFlagBits::e1,
-            .tiling = tiling,
-            .usage = usage,
-            .sharingMode = vk::SharingMode::eExclusive
-        };
-
-        vk::raii::Image image = vk::raii::Image(device, imageInfo);
-
-        vk::MemoryRequirements memRequirements = image.getMemoryRequirements();
-        vk::MemoryAllocateInfo allocInfo = {
-            .allocationSize  = memRequirements.size,
-            .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
-        };
-        vk::raii::DeviceMemory imageMemory = vk::raii::DeviceMemory(device, allocInfo);
-        image.bindMemory(imageMemory, 0);
-
-        return {std::move(image), std::move(imageMemory)};
     }
 
     /// @brief Stage 0. Calculate sizes

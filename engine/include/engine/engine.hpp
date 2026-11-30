@@ -53,6 +53,7 @@ public:
         createSwapChain();
         createImageViews();
         createCommandPool();
+        createDepthResources();
 
         createTextureSampler();
 
@@ -104,14 +105,14 @@ public:
         bufferCreator.setTextureImage(gpuLoader.getTextureImage());
     }
 
-    vk::raii::ImageView createImageView(const vk::Image& image, const vk::Format format)
+    vk::raii::ImageView createImageView(const vk::Image& image, const vk::Format format, const vk::ImageAspectFlagBits aspectMask)
     {
         vk::ImageViewCreateInfo imageViewInfo = {
             .image = image,
             .viewType = vk::ImageViewType::e2D,
             .format = format,
             .subresourceRange = {
-                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .aspectMask = aspectMask,
                 .baseMipLevel = 0,
                 .levelCount = 1,
                 .baseArrayLayer = 0,
@@ -272,6 +273,46 @@ private:
     GpuLoader gpuLoader;
     Renderer renderer;
 
+    vk::raii::Image depthImage = nullptr;
+    vk::raii::DeviceMemory  depthImageMemory = nullptr;
+    vk::raii::ImageView depthImageView = nullptr;
+    vk::Format depthFormat;
+
+    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features)
+    {
+        for(const auto format : candidates)
+        {
+            vk::FormatProperties formatProperties = physicalDevice.getFormatProperties(format);
+            if(((tiling == vk::ImageTiling::eLinear) && ((formatProperties.linearTilingFeatures & features) == features))
+                || ((tiling == vk::ImageTiling::eOptimal) && ((formatProperties.optimalTilingFeatures & features) == features)))
+            {
+                return format;
+            }
+        }
+        throw std::runtime_error("No format supported");
+    }
+
+    vk::Format findDepthFormat()
+    {
+        return findSupportedFormat({vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint},
+            vk::ImageTiling::eOptimal, vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+    }
+
+    void createDepthResources()
+    {
+        depthFormat = findDepthFormat();
+        std::tie(depthImage, depthImageMemory) = gpuLoader.createImage(
+            swapChainExtent.width,
+            swapChainExtent.height,
+            depthFormat,
+            vk::ImageTiling::eOptimal,
+            vk::ImageUsageFlagBits::eDepthStencilAttachment,
+            vk::MemoryPropertyFlagBits::eDeviceLocal
+        );
+
+        depthImageView = createImageView(depthImage, depthFormat, vk::ImageAspectFlagBits::eDepth);
+    }
+
     void createSyncObjects()
     {
         presentCompleteSemaphore = vk::raii::Semaphore(device, vk::SemaphoreCreateInfo());
@@ -303,6 +344,7 @@ private:
         createSwapChain();
         recreateFinishedSemaphores();
         createImageViews();
+        createDepthResources();
     }
 
     void cleanupSwapChain()
@@ -596,7 +638,7 @@ private:
         for (const auto& image : swapChainImages)
         {
             imageViewCreateInfo.image = image;
-            swapChainImageViews.emplace_back( device, imageViewCreateInfo);
+            swapChainImageViews.emplace_back(device, imageViewCreateInfo);
         }
     }
 
@@ -687,6 +729,14 @@ private:
             .pPushConstantRanges = &pushRange
         };
         
+        vk::PipelineDepthStencilStateCreateInfo depthStencil = {
+            .depthTestEnable = vk::True,
+            .depthWriteEnable = vk::True,
+            .depthCompareOp = vk::CompareOp::eLess,
+            .depthBoundsTestEnable = vk::False,
+            .stencilTestEnable = vk::False
+        };
+
         pipelineLayout = vk::raii::PipelineLayout(device, pipelineLayoutInfo);
 
         vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo> pipelineCreateInfoChain = {
@@ -698,6 +748,7 @@ private:
                 .pViewportState      = &viewportState,
                 .pRasterizationState = &rasterizer,
                 .pMultisampleState   = &multisampling,
+                .pDepthStencilState  = &depthStencil,
                 .pColorBlendState    = &colorBlending,
                 .pDynamicState       = &dynamicState,
                 .layout              = pipelineLayout,
@@ -705,7 +756,8 @@ private:
             },
             {
                 .colorAttachmentCount = 1, 
-                .pColorAttachmentFormats = &swapChainSurfaceFormat.format
+                .pColorAttachmentFormats = &swapChainSurfaceFormat.format,
+                .depthAttachmentFormat = depthFormat
             }
         };
 
@@ -735,36 +787,41 @@ private:
         commandBuffer = std::move(vk::raii::CommandBuffers(device, allocInfo).front());
     }
 
-    void transition_image_layout(
-	    uint32_t                imageIndex,
-	    vk::ImageLayout         old_layout,
-	    vk::ImageLayout         new_layout,
-	    vk::AccessFlags2        src_access_mask,
-	    vk::AccessFlags2        dst_access_mask,
-	    vk::PipelineStageFlags2 src_stage_mask,
-	    vk::PipelineStageFlags2 dst_stage_mask)
+    void transitionImageLayout(
+	    vk::Image               image,
+	    vk::ImageLayout         oldLayout,
+	    vk::ImageLayout         newLayout,
+	    vk::AccessFlags2        srcAccessMask,
+	    vk::AccessFlags2        dstAccessMask,
+	    vk::PipelineStageFlags2 srcStageMask,
+	    vk::PipelineStageFlags2 dstStageMask,
+        vk::ImageAspectFlags imageAspectFlags
+    )
     {
-            vk::ImageMemoryBarrier2 barrier = {
-                .srcStageMask        = src_stage_mask,
-                .srcAccessMask       = src_access_mask,
-                .dstStageMask        = dst_stage_mask,
-                .dstAccessMask       = dst_access_mask,
-                .oldLayout           = old_layout,
-                .newLayout           = new_layout,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image               = swapChainImages[imageIndex],
-                .subresourceRange    = {
-                    .aspectMask     = vk::ImageAspectFlagBits::eColor,
-                    .baseMipLevel   = 0,
-                    .levelCount     = 1,
-                    .baseArrayLayer = 0,
-                    .layerCount     = 1}};
-            vk::DependencyInfo dependency_info = {
-                .dependencyFlags         = {},
-                .imageMemoryBarrierCount = 1,
-                .pImageMemoryBarriers    = &barrier};
-        commandBuffer.pipelineBarrier2(dependency_info);
+        vk::ImageMemoryBarrier2 barrier = {
+            .srcStageMask        = srcStageMask,
+            .srcAccessMask       = srcAccessMask,
+            .dstStageMask        = dstStageMask,
+            .dstAccessMask       = dstAccessMask,
+            .oldLayout           = oldLayout,
+            .newLayout           = newLayout,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image               = image,
+            .subresourceRange    = {
+                .aspectMask     = imageAspectFlags,
+                .baseMipLevel   = 0,
+                .levelCount     = 1,
+                .baseArrayLayer = 0,
+                .layerCount     = 1
+            }
+        };
+        vk::DependencyInfo dependencyInfo = {
+            .dependencyFlags         = {},
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers    = &barrier
+        };
+        commandBuffer.pipelineBarrier2(dependencyInfo);
     }
 
     void updateUniformBuffer(uint32_t currentImage)
@@ -777,14 +834,26 @@ private:
         commandBuffer.begin({});
 
         // Transition the image layout for rendering
-        transition_image_layout(
-            imageIndex,
+        transitionImageLayout(
+            swapChainImages[imageIndex],
             vk::ImageLayout::eUndefined,
             vk::ImageLayout::eColorAttachmentOptimal,
             {},
             vk::AccessFlagBits2::eColorAttachmentWrite,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            vk::PipelineStageFlagBits2::eColorAttachmentOutput
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::ImageAspectFlagBits::eColor
+        );
+
+        transitionImageLayout(
+            *depthImage,
+            vk::ImageLayout::eUndefined,
+            vk::ImageLayout::eDepthAttachmentOptimal,
+            vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+            vk::ImageAspectFlagBits::eDepth
         );
 
         // Set up the color attachment
@@ -796,13 +865,23 @@ private:
             .storeOp     = vk::AttachmentStoreOp::eStore,
             .clearValue  = clearColor
         };
+        
+        vk::ClearValue clearDepth = vk::ClearDepthStencilValue(1.0f, 0);
+        vk::RenderingAttachmentInfo depthAttachmentInfo = {
+            .imageView = depthImageView,
+            .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+            .loadOp = vk::AttachmentLoadOp::eClear,
+            .storeOp = vk::AttachmentStoreOp::eDontCare,
+            .clearValue = clearDepth
+        };
 
         // Set up the rendering info
         vk::RenderingInfo renderingInfo = {
             .renderArea           = {.offset = {0, 0}, .extent = swapChainExtent},
             .layerCount           = 1,
             .colorAttachmentCount = 1,
-            .pColorAttachments    = &attachmentInfo
+            .pColorAttachments    = &attachmentInfo,
+            .pDepthAttachment = &depthAttachmentInfo
         };
 
         // Begin rendering
@@ -839,14 +918,15 @@ private:
         commandBuffer.endRendering();
 
         // Transition the image layout for presentation
-        transition_image_layout(
-            imageIndex,
+        transitionImageLayout(
+            swapChainImages[imageIndex],
             vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::ePresentSrcKHR,
             vk::AccessFlagBits2::eColorAttachmentWrite,
             {},
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            vk::PipelineStageFlagBits2::eBottomOfPipe
+            vk::PipelineStageFlagBits2::eBottomOfPipe,
+            vk::ImageAspectFlagBits::eColor
         );
 
         commandBuffer.end();
