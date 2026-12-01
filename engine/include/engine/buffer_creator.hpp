@@ -2,7 +2,6 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <glm/glm.hpp>
 #include <vector>
-#include "engine/context.hpp"
 #include "engine/gpu_buffer.hpp"
 #include "engine/ubo.hpp"
 #include "resource/resource.hpp"
@@ -11,15 +10,15 @@
 #include "component/component_transform.hpp"
 #include <algorithm>
 #include "engine/gpu_allocator.hpp"
+#include "engine/vulkan_device.hpp"
 
 /// @brief Create VMA (Vulkan Memory Allocator)
 class BufferCreator
 {
 public:
-    explicit BufferCreator(VulkanContext vkContext)
-    : vkContext(vkContext), gpuAllocator(vkContext)
+    explicit BufferCreator(VulkanDevice& vkDevice, GpuAllocator& allocar)
+    : vkDevice(vkDevice), gpuAllocator(allocar)
     { }
-
 
     void addToGenerate()
     {
@@ -74,7 +73,7 @@ public:
             .bindingCount = static_cast<uint32_t>(uboBinding.size()),
             .pBindings = uboBinding.data()
         };
-        uboDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkContext.device, uboLayoutInfo);
+        uboDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), uboLayoutInfo);
 
         std::array<vk::DescriptorSetLayoutBinding, 1> texturesBinding = {{
             {
@@ -88,7 +87,7 @@ public:
             .bindingCount = static_cast<uint32_t>(texturesBinding.size()),
             .pBindings = texturesBinding.data()
         };
-        textureDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkContext.device, textureLayoutInfo);
+        textureDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), textureLayoutInfo);
     }
 
     void createDescriptorPool()
@@ -109,7 +108,7 @@ public:
             .poolSizeCount = static_cast<uint32_t>(poolSize.size()),
             .pPoolSizes = poolSize.data()
         };
-        descriptorPool = vk::raii::DescriptorPool(vkContext.device, poolInfo);
+        descriptorPool = vk::raii::DescriptorPool(vkDevice.getDevice(), poolInfo);
     }
 
     void allocateUboSet()
@@ -121,7 +120,7 @@ public:
         };
 
         /// @todo Add frames in flight
-        uboDescriptorSet = std::move(vkContext.device.allocateDescriptorSets(allocInfo).front());
+        uboDescriptorSet = std::move(vkDevice.getDevice().allocateDescriptorSets(allocInfo).front());
         vk::DescriptorBufferInfo bufferInfo{
             .buffer = gpuBufferModel.buffer, 
             .offset = 0, 
@@ -137,7 +136,7 @@ public:
             .pBufferInfo     = &bufferInfo
         };
 
-        vkContext.device.updateDescriptorSets(descriptorWrite, {});
+        vkDevice.getDevice().updateDescriptorSets(descriptorWrite, {});
     }
 
     /// @todo Add frames in flight
@@ -156,7 +155,7 @@ public:
             .descriptorSetCount = texturesCount,
             .pSetLayouts = layouts.data()
         };
-        textureDescriptorSets = vkContext.device.allocateDescriptorSets(allocInfo);
+        textureDescriptorSets = vkDevice.getDevice().allocateDescriptorSets(allocInfo);
 
 
         std::vector<vk::DescriptorImageInfo> imageInfos;
@@ -183,7 +182,7 @@ public:
             });
         }
         
-        vkContext.device.updateDescriptorSets(descriptorWrites, {});
+        vkDevice.getDevice().updateDescriptorSets(descriptorWrites, {});
     }
 
     void createDescriptorSet()
@@ -197,7 +196,7 @@ public:
 
     std::size_t alignedData(std::size_t dataSize)
     {
-        std::size_t align = vkContext.physicalDevice.getProperties().limits.minUniformBufferOffsetAlignment;
+        std::size_t align = vkDevice.getPhysicalDevice().getProperties().limits.minUniformBufferOffsetAlignment;
         return (dataSize + align - 1) & ~(align - 1);
     }
 
@@ -281,8 +280,9 @@ public:
         }
     }
 private:
+    VulkanDevice& vkDevice;
     vk::raii::Sampler* textureSampler = nullptr;
-    GpuAllocator gpuAllocator;
+    GpuAllocator& gpuAllocator;
 
     struct ObjSomeStruct
     {
@@ -291,7 +291,6 @@ private:
         size_t index;
     };
 
-    VulkanContext vkContext;
     std::vector<ObjSomeStruct> components;
 
     // size_t stride;

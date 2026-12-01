@@ -26,7 +26,7 @@ public:
 
     ~App() noexcept
     { 
-        vkEngine.getContext().device.waitIdle();
+        // vkEngine.getContext().device.waitIdle();
     }
 
     void init();

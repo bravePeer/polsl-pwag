@@ -1,19 +1,19 @@
 #pragma once
 #include <vulkan/vulkan_raii.hpp>
-#include "engine/context.hpp"
 #include "engine/gpu_buffer.hpp"
+#include "engine/vulkan_device.hpp"
 
 class ImmediateCommands
 {
 public:
-    explicit ImmediateCommands(VulkanContext vkContext)
-    : vkContext(vkContext)
+    explicit ImmediateCommands(VulkanDevice& vkDevice)
+    : vkDevice(vkDevice)
     { }
 
     vk::raii::CommandBuffer beginSingleTimeCommands()
     {
-        auto& commandPool = vkContext.commandPool;
-        auto& device = vkContext.device;
+        auto& commandPool = vkDevice.getCommandPool();
+        auto& device = vkDevice.getDevice();
 
         vk::CommandBufferAllocateInfo allocInfo = {
             .commandPool = commandPool, 
@@ -30,7 +30,7 @@ public:
 
     void endSingleTimeCommands(vk::raii::CommandBuffer&& commandBuffer)
     {
-        auto& queue = vkContext.queue;
+        auto& queue = vkDevice.getQueue();
 
         commandBuffer.end();
 
@@ -56,7 +56,7 @@ public:
         endSingleTimeCommands(std::move(cmd));
     }
 
-    void transitionImageLayout(vk::raii::CommandBuffer &commandBuffer, const vk::raii::Image &image, vk::ImageLayout oldLayout, vk::ImageLayout newLayout)
+    void transitionImageLayout(vk::raii::CommandBuffer& commandBuffer, const vk::raii::Image &image, vk::ImageLayout oldLayout, vk::ImageLayout newLayout)
     {
         vk::ImageMemoryBarrier barrier = {
             .oldLayout = oldLayout,
@@ -98,7 +98,63 @@ public:
         commandBuffer.pipelineBarrier(sourceStage, destinationStage, {}, {}, {}, barrier);
     }
 
+    void transitionImageLayout(
+        vk::raii::CommandBuffer& commandBuffer,
+	    vk::Image               image,
+	    vk::ImageLayout         oldLayout,
+	    vk::ImageLayout         newLayout,
+	    vk::AccessFlags2        srcAccessMask,
+	    vk::AccessFlags2        dstAccessMask,
+	    vk::PipelineStageFlags2 srcStageMask,
+	    vk::PipelineStageFlags2 dstStageMask,
+        vk::ImageAspectFlags imageAspectFlags
+    )
+    {
+        vk::ImageMemoryBarrier2 barrier = {
+            .srcStageMask        = srcStageMask,
+            .srcAccessMask       = srcAccessMask,
+            .dstStageMask        = dstStageMask,
+            .dstAccessMask       = dstAccessMask,
+            .oldLayout           = oldLayout,
+            .newLayout           = newLayout,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image               = image,
+            .subresourceRange    = {
+                .aspectMask     = imageAspectFlags,
+                .baseMipLevel   = 0,
+                .levelCount     = 1,
+                .baseArrayLayer = 0,
+                .layerCount     = 1
+            }
+        };
+        vk::DependencyInfo dependencyInfo = {
+            .dependencyFlags         = {},
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers    = &barrier
+        };
+        commandBuffer.pipelineBarrier2(dependencyInfo);
+    }
+
+    vk::raii::ImageView createImageView(const vk::Image& image, const vk::Format format, const vk::ImageAspectFlagBits aspectMask)
+    {
+        vk::ImageViewCreateInfo imageViewInfo = {
+            .image = image,
+            .viewType = vk::ImageViewType::e2D,
+            .format = format,
+            .subresourceRange = {
+                .aspectMask = aspectMask,
+                .baseMipLevel = 0,
+                .levelCount = 1,
+                .baseArrayLayer = 0,
+                .layerCount = 1
+            }
+        };
+
+        return vk::raii::ImageView(vkDevice.getDevice(), imageViewInfo);
+    }
+
 private:
-    VulkanContext vkContext;
+    VulkanDevice& vkDevice;
 
 };

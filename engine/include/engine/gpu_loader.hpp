@@ -5,18 +5,18 @@
 #include "resource/resource_mesh.hpp"
 #include "resource/resource_texture.hpp"
 #include <vector>
-#include "engine/context.hpp"
 #include "engine/gpu_buffer.hpp"
 #include "engine/buffer_creator.hpp"
 #include "engine/immediate_commands.hpp"
 #include "engine/gpu_allocator.hpp"
+#include "engine/vulkan_device.hpp"
 
 /// @brief Loads resources to GPU memory
 class GpuLoader
 {
 public:
-    explicit GpuLoader(VulkanContext vkContext, BufferCreator& bufferCreator)
-    : vkContext(vkContext), bufferCreator(bufferCreator), immediateCommands(vkContext), gpuAllocator(vkContext)
+    explicit GpuLoader(VulkanDevice& vkDevice, BufferCreator& bufferCreator)
+    : vkDevice(vkDevice), bufferCreator(bufferCreator), immediateCommands(vkDevice), gpuAllocator(vkDevice)
     { }
 
     const GpuBuffer& getVertexBuffer() const
@@ -92,7 +92,7 @@ public:
                 immediateCommands.transitionImageLayout(commandBuffer, gpuImage.image, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
             });
             
-            gpuImage.imageView = createImageView(*gpuImage.image, vk::Format::eR8G8B8A8Srgb);
+            gpuImage.imageView = immediateCommands.createImageView(*gpuImage.image, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor);
         }
         stagingBuffer.bufferMemory.unmapMemory();
     }
@@ -113,7 +113,7 @@ public:
     }
 
 private:
-    VulkanContext vkContext;
+    VulkanDevice& vkDevice;
     BufferCreator& bufferCreator;
     ImmediateCommands immediateCommands;
     GpuAllocator gpuAllocator;
@@ -123,23 +123,6 @@ private:
     GpuBuffer indexBuffer;
     std::vector<GpuImage> gpuImages;
 
-    vk::raii::ImageView createImageView(const vk::Image& image, vk::Format format)
-    {
-        vk::ImageViewCreateInfo viewInfo = {
-            .image = image,
-            .viewType = vk::ImageViewType::e2D,
-            .format = format,
-            .subresourceRange = {
-                .aspectMask = vk::ImageAspectFlagBits::eColor,
-                .baseMipLevel = 0,
-                .levelCount = 1,
-                .baseArrayLayer  = 0,
-                .layerCount = 1
-            },
-        };
-        return vk::raii::ImageView(vkContext.device, viewInfo);
-    }
-
     void createTextureImageView()
     {
         // vkContext.textureImageView = createImageView(*textureImage, vk::Format::eR8G8B8A8Srgb);
@@ -147,14 +130,12 @@ private:
 
     void copyBuffer(const vk::raii::Buffer& dstBuffer, const vk::raii::Buffer& srcBuffer, vk::DeviceSize size)
     {
-        const auto& vulkanContext = vkContext;
-
         vk::CommandBufferAllocateInfo allocInfo = {
-            .commandPool = vulkanContext.commandPool, 
+            .commandPool = vkDevice.getCommandPool(), 
             .level = vk::CommandBufferLevel::ePrimary,
             .commandBufferCount = 1
         };
-        vk::raii::CommandBuffer commandCopyBuffer = std::move(vulkanContext.device.allocateCommandBuffers(allocInfo).front());
+        vk::raii::CommandBuffer commandCopyBuffer = std::move(vkDevice.getDevice().allocateCommandBuffers(allocInfo).front());
         commandCopyBuffer.begin({
             .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit
         });
@@ -162,14 +143,14 @@ private:
         commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{0, 0, size});
         
         commandCopyBuffer.end();
-        vulkanContext.queue.submit(
+        vkDevice.getQueue().submit(
             vk::SubmitInfo{
                 .commandBufferCount = 1, 
                 .pCommandBuffers = &*commandCopyBuffer
             }, 
             nullptr
         );
-        vulkanContext.queue.waitIdle();
+        vkDevice.getQueue().waitIdle();
     }
 
     void copyBufferToImage(vk::raii::CommandBuffer &commandBuffer, const vk::raii::Buffer &buffer, vk::raii::Image &image, uint32_t width, uint32_t height)

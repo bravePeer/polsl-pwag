@@ -1,12 +1,12 @@
 #pragma once
 #include <vulkan/vulkan_raii.hpp>
-#include "engine/context.hpp"
+#include "engine/vulkan_device.hpp"
 
 class GpuAllocator
 {
 public:
-    explicit GpuAllocator(VulkanContext vkContext)
-    : vkContext(vkContext)
+    explicit GpuAllocator(VulkanDevice& vkDevice)
+    : vkDevice(vkDevice)
     { }
 
     void createBuffer(GpuBuffer& buffer, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
@@ -16,21 +16,21 @@ public:
             .usage = usage, 
             .sharingMode = vk::SharingMode::eExclusive
         };
-        buffer.buffer = vk::raii::Buffer(vkContext.device, bufferInfo);
+        buffer.buffer = vk::raii::Buffer(vkDevice.getDevice(), bufferInfo);
 
         vk::MemoryRequirements memRequirements = buffer.buffer.getMemoryRequirements();
         vk::MemoryAllocateInfo allocInfo{
             .allocationSize = memRequirements.size,
             .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
         };
-        buffer.bufferMemory = vk::raii::DeviceMemory(vkContext.device, allocInfo);
+        buffer.bufferMemory = vk::raii::DeviceMemory(vkDevice.getDevice(), allocInfo);
         buffer.buffer.bindMemory(*buffer.bufferMemory, 0);
         buffer.mapped = buffer.bufferMemory.mapMemory(0, buffer.size);
     }
 
     GpuBuffer createBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
     {
-        const auto& device = vkContext.device;
+        const auto& device = vkDevice.getDevice();
 
         GpuBuffer buffer;
 
@@ -55,7 +55,7 @@ public:
 
     std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(uint32_t width, uint32_t height, vk::Format format, vk::ImageTiling tiling, vk::ImageUsageFlags usage, vk::MemoryPropertyFlags properties)
     {
-        const auto& device = vkContext.device;
+        const auto& device = vkDevice.getDevice();
         vk::ImageCreateInfo imageInfo = {
             .imageType = vk::ImageType::e2D,
             .format = format,
@@ -86,11 +86,11 @@ public:
     }
 
 private:
-    VulkanContext vkContext;
+    VulkanDevice& vkDevice;
 
     uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags properties)
     {
-        vk::PhysicalDeviceMemoryProperties memProperties = vkContext.physicalDevice.getMemoryProperties();
+        vk::PhysicalDeviceMemoryProperties memProperties = vkDevice.getPhysicalDevice().getMemoryProperties();
 
         for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
         {

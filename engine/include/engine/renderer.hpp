@@ -1,6 +1,5 @@
 #pragma once
 #include <vector>
-#include "engine/context.hpp"
 #include "engine/buffer_creator.hpp"
 #include "component/entity.hpp"
 #include "component/component_mesh_renderer.hpp"
@@ -9,12 +8,13 @@
 #include "engine/gpu_loader.hpp"
 #include <algorithm>
 #include "resource/resource_material.hpp"
+#include "engine/vulkan_device.hpp"
 
 class Renderer
 {
 public:
-    Renderer(VulkanContext vkContext, BufferCreator& buffCreator, GpuLoader& gpuLoader)
-    : vkContext(vkContext), buffCreator(buffCreator), gpuLoader(gpuLoader)
+    Renderer(VulkanDevice& vkDevice, BufferCreator& buffCreator, GpuLoader& gpuLoader)
+    : vkDevice(vkDevice), buffCreator(buffCreator), gpuLoader(gpuLoader)
     { }
 
     void setResourceManager(ResourceManager* rm)
@@ -119,7 +119,7 @@ public:
     }
 
 private:
-    VulkanContext vkContext;
+    VulkanDevice& vkDevice;
     BufferCreator& buffCreator;
     GpuLoader& gpuLoader;
 
