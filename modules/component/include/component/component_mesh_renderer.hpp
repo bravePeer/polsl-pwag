@@ -1,19 +1,20 @@
 #pragma once
 #include "component/component.hpp"
 #include "resource/resource_mesh.hpp"
-#include "resource/resource_texture.hpp"
+// #include "resource/resource_texture.hpp"
+#include "resource/resource_material.hpp"
 
 class ComponentMeshRenderer : public Component
 {
 public:
-    explicit ComponentMeshRenderer(ResourceMesh* newMesh, ResourceTexture* newTexture)
-    : mesh(newMesh), texture(newTexture)
+    explicit ComponentMeshRenderer(ResourceMesh* newMesh, ResourceMaterial* newMaterial)
+    : mesh(newMesh), material(newMaterial)
     { }
 
-    void setMesh(ResourceMesh* newMesh, ResourceTexture* newTexture)
+    void setMesh(ResourceMesh* newMesh, ResourceMaterial* newMaterial)
     {
         mesh = newMesh;
-        texture = newTexture;
+        material = newMaterial;
     }
 
     const ResourceMesh* getMesh() const
@@ -21,14 +22,14 @@ public:
         return mesh;
     }
 
-    const ResourceTexture* getTexture() const
+    const ResourceMaterial* getMaterial() const
     {
-        return texture;
+        return material;
     }
 
-    std::pair<const ResourceMesh*, const ResourceTexture*> getMeshTexture() const
+    std::pair<const ResourceMesh*, const ResourceMaterial*> getMeshMaterial() const
     {
-        return std::pair<const ResourceMesh*, const ResourceTexture*>(mesh, texture);
+        return std::pair<const ResourceMesh*, const ResourceMaterial*>(mesh, material);
     }
 
     uint32_t getUboOffests() const
@@ -43,11 +44,11 @@ public:
 
     uint32_t getTextureIndex() const
     {
-        return texture->getIndex();
+        return material->getTextureIndex();
     }
 
 private:
     ResourceMesh* mesh = nullptr;
-    ResourceTexture* texture = nullptr;
+    ResourceMaterial* material = nullptr;
     uint32_t uboOffset = 0;
 };

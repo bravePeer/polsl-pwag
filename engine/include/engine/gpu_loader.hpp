@@ -7,13 +7,16 @@
 #include <vector>
 #include "engine/context.hpp"
 #include "engine/gpu_buffer.hpp"
+#include "engine/buffer_creator.hpp"
+#include "engine/immediate_commands.hpp"
+#include "engine/gpu_allocator.hpp"
 
 /// @brief Loads resources to GPU memory
 class GpuLoader
 {
 public:
-    explicit GpuLoader(VulkanContext vkContext)
-    : vkContext(vkContext)
+    explicit GpuLoader(VulkanContext vkContext, BufferCreator& bufferCreator)
+    : vkContext(vkContext), bufferCreator(bufferCreator), immediateCommands(vkContext), gpuAllocator(vkContext)
     { }
 
     const GpuBuffer& getVertexBuffer() const
@@ -60,7 +63,7 @@ public:
             return;
         }
 
-        auto stagingBuffer = createBuffer(
+        auto stagingBuffer = gpuAllocator.createBuffer(
             bufferSize,
             vk::BufferUsageFlagBits::eTransferSrc,
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
@@ -75,7 +78,7 @@ public:
 
             memcpy(stagingData, &texture->getData()[0], texture->getSize());
             
-            std::tie(gpuImage.image, gpuImage.imageMemory) = createImage(texture->getWidth(),
+            std::tie(gpuImage.image, gpuImage.imageMemory) = gpuAllocator.createImage(texture->getWidth(),
                 texture->getHeight(),
                 vk::Format::eR8G8B8A8Srgb,
                 vk::ImageTiling::eOptimal,
@@ -83,17 +86,25 @@ public:
                 vk::MemoryPropertyFlagBits::eDeviceLocal
             );
         
-            vk::raii::CommandBuffer commandBuffer = beginSingleTimeCommands();
-            transitionImageLayout(commandBuffer, gpuImage.image, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
-            copyBufferToImage(commandBuffer, stagingBuffer.buffer, gpuImage.image, 
-            static_cast<uint32_t>(texture->getWidth()), static_cast<uint32_t>(texture->getHeight()));
-            
-            transitionImageLayout(commandBuffer, gpuImage.image, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
-            endSingleTimeCommands(std::move(commandBuffer));
+            immediateCommands.singleTimeCommands([&](vk::raii::CommandBuffer& commandBuffer){
+                immediateCommands.transitionImageLayout(commandBuffer, gpuImage.image, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+                copyBufferToImage(commandBuffer, stagingBuffer.buffer, gpuImage.image, texture->getWidth(), texture->getHeight());
+                immediateCommands.transitionImageLayout(commandBuffer, gpuImage.image, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
+            });
             
             gpuImage.imageView = createImageView(*gpuImage.image, vk::Format::eR8G8B8A8Srgb);
         }
         stagingBuffer.bufferMemory.unmapMemory();
+    }
+
+    void loadMaterials(std::vector<ResourceMaterial*>& materials)
+    {
+        if(materials.empty())
+        {
+            /// @todo Add log "Nothing laoded"
+            return;
+        }
+        // materials[0].
     }
 
     const std::vector<GpuImage>& getTextureImage() const
@@ -101,89 +112,16 @@ public:
         return gpuImages;
     }
 
-        std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(uint32_t width, uint32_t height, vk::Format format, vk::ImageTiling tiling, vk::ImageUsageFlags usage, vk::MemoryPropertyFlags properties)
-    {
-        const auto& device = vkContext.device;
-        vk::ImageCreateInfo imageInfo = {
-            .imageType = vk::ImageType::e2D,
-            .format = format,
-            .extent = {
-                .width = width, 
-                .height = height, 
-                .depth = 1
-            },
-            .mipLevels = 1,
-            .arrayLayers = 1,
-            .samples = vk::SampleCountFlagBits::e1,
-            .tiling = tiling,
-            .usage = usage,
-            .sharingMode = vk::SharingMode::eExclusive
-        };
-
-        vk::raii::Image image = vk::raii::Image(device, imageInfo);
-
-        vk::MemoryRequirements memRequirements = image.getMemoryRequirements();
-        vk::MemoryAllocateInfo allocInfo = {
-            .allocationSize  = memRequirements.size,
-            .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
-        };
-        vk::raii::DeviceMemory imageMemory = vk::raii::DeviceMemory(device, allocInfo);
-        image.bindMemory(imageMemory, 0);
-
-        return {std::move(image), std::move(imageMemory)};
-    }
-
 private:
     VulkanContext vkContext;
+    BufferCreator& bufferCreator;
+    ImmediateCommands immediateCommands;
+    GpuAllocator gpuAllocator;
 
     /// Resource GPU storage
     GpuBuffer vertexBuffer;
     GpuBuffer indexBuffer;
-    // GpuImage gpuImage;
     std::vector<GpuImage> gpuImages;
-
-    void transitionImageLayout(vk::raii::CommandBuffer &commandBuffer, const vk::raii::Image &image, vk::ImageLayout oldLayout, vk::ImageLayout newLayout)
-    {
-        vk::ImageMemoryBarrier barrier = {
-            .oldLayout = oldLayout,
-            .newLayout           = newLayout,
-            .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-            .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-            .image               = image,
-            .subresourceRange    = {
-                .aspectMask = vk::ImageAspectFlagBits::eColor, 
-                .levelCount = 1, 
-                .layerCount = 1
-            }
-        };
-
-        
-        vk::PipelineStageFlags sourceStage;
-        vk::PipelineStageFlags destinationStage;
-
-        if (oldLayout == vk::ImageLayout::eUndefined && newLayout == vk::ImageLayout::eTransferDstOptimal)
-        {
-            barrier.srcAccessMask = {};
-            barrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
-
-            sourceStage      = vk::PipelineStageFlagBits::eTopOfPipe;
-            destinationStage = vk::PipelineStageFlagBits::eTransfer;
-        }
-        else if (oldLayout == vk::ImageLayout::eTransferDstOptimal && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal)
-        {
-            barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
-            barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
-
-            sourceStage      = vk::PipelineStageFlagBits::eTransfer;
-            destinationStage = vk::PipelineStageFlagBits::eFragmentShader;
-        }
-        else
-        {
-            throw std::invalid_argument("unsupported layout transition!");
-        }
-
-        commandBuffer.pipelineBarrier(sourceStage, destinationStage, {}, {}, {}, barrier);
-    }
 
     vk::raii::ImageView createImageView(const vk::Image& image, vk::Format format)
     {
@@ -205,46 +143,6 @@ private:
     void createTextureImageView()
     {
         // vkContext.textureImageView = createImageView(*textureImage, vk::Format::eR8G8B8A8Srgb);
-    }
-
-    uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags properties)
-    {
-        vk::PhysicalDeviceMemoryProperties memProperties = vkContext.physicalDevice.getMemoryProperties();
-
-        for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
-        {
-            if ((typeFilter & (1 << i)) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
-            {
-                return i;
-            }
-        }
-
-        throw std::runtime_error("Failed to find suitable memory type!");
-    }
-
-    GpuBuffer createBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
-    {
-        const auto& device = vkContext.device;
-
-        GpuBuffer buffer;
-
-        vk::BufferCreateInfo bufferInfo{
-            .size = size, 
-            .usage = usage, 
-            .sharingMode = vk::SharingMode::eExclusive
-        };
-        buffer.buffer = vk::raii::Buffer(device, bufferInfo);
-
-        vk::MemoryRequirements memRequirements = buffer.buffer.getMemoryRequirements();
-        vk::MemoryAllocateInfo allocInfo{
-            .allocationSize = memRequirements.size,
-            .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
-        };
-        buffer.bufferMemory = vk::raii::DeviceMemory(device, allocInfo);
-        buffer.buffer.bindMemory(*buffer.bufferMemory, 0);
-        buffer.offset = 0;
-
-        return std::move(buffer);
     }
 
     void copyBuffer(const vk::raii::Buffer& dstBuffer, const vk::raii::Buffer& srcBuffer, vk::DeviceSize size)
@@ -272,42 +170,6 @@ private:
             nullptr
         );
         vulkanContext.queue.waitIdle();
-    }
-
-    vk::raii::CommandBuffer beginSingleTimeCommands()
-    {
-        auto& commandPool = vkContext.commandPool;
-        auto& device = vkContext.device;
-
-        vk::CommandBufferAllocateInfo allocInfo = {
-            .commandPool = commandPool, 
-            .level = vk::CommandBufferLevel::ePrimary, 
-            .commandBufferCount = 1
-        };
-        vk::raii::CommandBuffer commandBuffer = std::move(vk::raii::CommandBuffers(device, allocInfo).front());
-
-        vk::CommandBufferBeginInfo beginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit};
-        commandBuffer.begin(beginInfo);
-
-        return std::move(commandBuffer);
-    }
-
-    void endSingleTimeCommands(vk::raii::CommandBuffer&& commandBuffer)
-    {
-        auto& queue = vkContext.queue;
-
-        commandBuffer.end();
-
-        vk::SubmitInfo submitInfo{.commandBufferCount = 1, .pCommandBuffers = &*commandBuffer};
-        queue.submit(submitInfo, nullptr);
-        queue.waitIdle();
-    }
-
-    void copyBuffer2(vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer, vk::DeviceSize size)
-    {
-        vk::raii::CommandBuffer commandCopyBuffer = beginSingleTimeCommands();
-        commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{.size = size});
-        endSingleTimeCommands(std::move(commandCopyBuffer));
     }
 
     void copyBufferToImage(vk::raii::CommandBuffer &commandBuffer, const vk::raii::Buffer &buffer, vk::raii::Image &image, uint32_t width, uint32_t height)
@@ -354,7 +216,7 @@ private:
     /// Stage 1. Create vertex buffer
     void createVertexBuffer(std::vector<ResourceMesh*>& meshes, vk::DeviceSize bufferSize)
     {
-        auto stagingBuffer = createBuffer(
+        auto stagingBuffer = gpuAllocator.createBuffer(
             bufferSize, 
             vk::BufferUsageFlagBits::eTransferSrc, 
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
@@ -387,7 +249,7 @@ private:
         
         stagingBuffer.bufferMemory.unmapMemory();
 
-        vertexBuffer = createBuffer(
+        vertexBuffer = gpuAllocator.createBuffer(
             bufferSize, 
             vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst, 
             vk::MemoryPropertyFlagBits::eDeviceLocal
@@ -400,7 +262,7 @@ private:
     /// Stage 2. Create index buffer
     void createIndexBuffer(std::vector<ResourceMesh*>& meshes, vk::DeviceSize bufferSize)
     {
-        auto stagingBuffer = createBuffer(
+        auto stagingBuffer = gpuAllocator.createBuffer(
             bufferSize, 
             vk::BufferUsageFlagBits::eTransferSrc, 
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
@@ -433,7 +295,7 @@ private:
         
         stagingBuffer.bufferMemory.unmapMemory();
 
-        indexBuffer = createBuffer(
+        indexBuffer = gpuAllocator.createBuffer(
             bufferSize, 
             vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst, 
             vk::MemoryPropertyFlagBits::eDeviceLocal

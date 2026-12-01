@@ -22,6 +22,7 @@
 #include "engine/buffer_creator.hpp"
 #include "engine/renderer.hpp"
 #include "engine/vertex_layout.hpp"
+#include "engine/gpu_allocator.hpp"
 
 struct WindowProvider
 {
@@ -39,7 +40,7 @@ class VulkanEngine
 {
 public:
     explicit VulkanEngine(WindowProvider& windowProvider)
-    : windowProvider(windowProvider), bufferCreator(getContext()), gpuLoader(getContext()), renderer(getContext(), bufferCreator, gpuLoader)
+    : windowProvider(windowProvider), bufferCreator(getContext()), gpuLoader(getContext(), bufferCreator), renderer(getContext(), bufferCreator, gpuLoader), gpuAllocator(getContext())
     {
         if (!windowProvider.getFramebufferSize || !windowProvider.createSurface)
         {
@@ -103,6 +104,15 @@ public:
         }
         gpuLoader.loadTextures(textures);
         bufferCreator.setTextureImage(gpuLoader.getTextureImage());
+    }
+
+    void loadMaterials(std::vector<ResourceMaterial*>& materials)
+    {
+        if(materials.empty())
+        {
+            throw std::runtime_error("Need at least one material!");
+        }
+        gpuLoader.loadMaterials(materials);
     }
 
     vk::raii::ImageView createImageView(const vk::Image& image, const vk::Format format, const vk::ImageAspectFlagBits aspectMask)
@@ -278,6 +288,8 @@ private:
     vk::raii::ImageView depthImageView = nullptr;
     vk::Format depthFormat;
 
+    GpuAllocator gpuAllocator;
+
     vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features)
     {
         for(const auto format : candidates)
@@ -301,7 +313,7 @@ private:
     void createDepthResources()
     {
         depthFormat = findDepthFormat();
-        std::tie(depthImage, depthImageMemory) = gpuLoader.createImage(
+        std::tie(depthImage, depthImageMemory) = gpuAllocator.createImage(
             swapChainExtent.width,
             swapChainExtent.height,
             depthFormat,

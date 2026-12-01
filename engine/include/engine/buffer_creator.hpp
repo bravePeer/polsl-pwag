@@ -10,13 +10,14 @@
 #include "component/component_mesh_renderer.hpp"
 #include "component/component_transform.hpp"
 #include <algorithm>
+#include "engine/gpu_allocator.hpp"
 
 /// @brief Create VMA (Vulkan Memory Allocator)
 class BufferCreator
 {
 public:
     explicit BufferCreator(VulkanContext vkContext)
-    : vkContext(vkContext)
+    : vkContext(vkContext), gpuAllocator(vkContext)
     { }
 
 
@@ -28,7 +29,7 @@ public:
     void addToGenerate(std::vector<std::unique_ptr<Entity>>& entities)
     {
         size_t i = 0;
-        for(auto& entity : entities)
+        for(const auto& entity : entities)
         {
             auto mesh = entity->getComponent<ComponentMeshRenderer>();
             auto transform = entity->getComponent<ComponentTransform>();
@@ -57,26 +58,6 @@ public:
             textureViews.push_back(&gpuImage.imageView);
         }
         // textureView = imageView;
-    }
-
-    GpuBuffer createBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
-    {
-        vk::BufferCreateInfo bufferInfo{
-            .size = size, 
-            .usage = usage, 
-            .sharingMode = vk::SharingMode::eExclusive
-        };
-        buffer.buffer = vk::raii::Buffer(vkContext.device, bufferInfo);
-
-        vk::MemoryRequirements memRequirements = buffer.buffer.getMemoryRequirements();
-        vk::MemoryAllocateInfo allocInfo{
-            .allocationSize = memRequirements.size,
-            .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
-        };
-        buffer.bufferMemory = vk::raii::DeviceMemory(vkContext.device, allocInfo);
-        buffer.buffer.bindMemory(*buffer.bufferMemory, 0);
-
-        return std::move(buffer);
     }
 
     void createDescriptorSetLayout()
@@ -142,7 +123,7 @@ public:
         /// @todo Add frames in flight
         uboDescriptorSet = std::move(vkContext.device.allocateDescriptorSets(allocInfo).front());
         vk::DescriptorBufferInfo bufferInfo{
-            .buffer = buffer.buffer, 
+            .buffer = gpuBufferModel.buffer, 
             .offset = 0, 
             .range = sizeof(UniformBufferObject)
         };
@@ -214,46 +195,43 @@ public:
         setLayouts = {uboDescriptorSetLayout, textureDescriptorSetLayout};
     }
 
+    std::size_t alignedData(std::size_t dataSize)
+    {
+        std::size_t align = vkContext.physicalDevice.getProperties().limits.minUniformBufferOffsetAlignment;
+        return (dataSize + align - 1) & ~(align - 1);
+    }
+
     void createBuffers()
     {
         // create vertex buffers for all meshes
         // create indicies buffers for all meshes
         // create UBOs for all entities
 
-        size_t align = vkContext.physicalDevice.getProperties().limits.minUniformBufferOffsetAlignment;
-        stride = (sizeof(UniformBufferObject) + align - 1) & ~(align - 1);
-        size_t bufferSize = stride * components.size() * kMaxFramesInFlight;
-        buffer = createBuffer(
-            bufferSize, 
+        gpuBufferModel.stride = alignedData(sizeof(UniformBufferObject));
+        gpuBufferModel.size = gpuBufferModel.stride * components.size() * kMaxFramesInFlight;
+        gpuAllocator.createBuffer(
+            gpuBufferModel,
             vk::BufferUsageFlagBits::eUniformBuffer, 
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
         );
-        buffer.mapped = buffer.bufferMemory.mapMemory(0, bufferSize);
-    }
 
-    uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags properties)
-    {
-        vk::PhysicalDeviceMemoryProperties memProperties = vkContext.physicalDevice.getMemoryProperties();
-
-        for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
-        {
-            if ((typeFilter & (1 << i)) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
-            {
-                return i;
-            }
-        }
-
-        throw std::runtime_error("Failed to find suitable memory type!");
+        // gpuBufferMaterial.stride = alignedData(sizeof(UboMaterial));
+        // gpuBufferMaterial.size = gpuBufferMaterial.stride * materialsCount;
+        // createBuffer(
+        //     gpuBufferMaterial,
+        //     vk::BufferUsageFlagBits::eUniformBuffer, 
+        //     vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
+        // );
     }
 
     uint32_t offset(uint32_t frame, uint32_t obj) const 
     {
-        return static_cast<uint32_t>((frame * components.size() + obj) * stride);
+        return static_cast<uint32_t>((frame * components.size() + obj) * gpuBufferModel.stride);
     }
 
     void update(uint32_t frame, uint32_t obj, const UniformBufferObject& data) 
     {
-        std::memcpy(static_cast<uint8_t*>(buffer.mapped) + offset(frame, obj), &data, sizeof(data));
+        std::memcpy(static_cast<uint8_t*>(gpuBufferModel.mapped) + offset(frame, obj), &data, sizeof(data));
     }
 
     void set(const glm::mat4& tview, const glm::mat4& tproj)
@@ -299,11 +277,12 @@ public:
     {
         for(size_t i = 0; i < components.size(); i++)
         {
-            components[i].mesh->setOffests(i * stride * kMaxFramesInFlight);
+            components[i].mesh->setOffests(i * gpuBufferModel.stride * kMaxFramesInFlight);
         }
     }
 private:
     vk::raii::Sampler* textureSampler = nullptr;
+    GpuAllocator gpuAllocator;
 
     struct ObjSomeStruct
     {
@@ -315,11 +294,12 @@ private:
     VulkanContext vkContext;
     std::vector<ObjSomeStruct> components;
 
-    size_t stride;
+    // size_t stride;
     vk::raii::DescriptorSetLayout uboDescriptorSetLayout = nullptr;
     vk::raii::DescriptorSetLayout textureDescriptorSetLayout = nullptr;
     vk::raii::DescriptorPool descriptorPool = nullptr;
-    GpuBuffer buffer;
+    GpuBuffer gpuBufferMaterial;
+    GpuBuffer gpuBufferModel;
 
     glm::mat4 view;
     glm::mat4 proj;
@@ -327,10 +307,7 @@ private:
     vk::raii::DescriptorSet uboDescriptorSet = nullptr;
     std::vector<vk::raii::DescriptorSet> textureDescriptorSets;
 
-    // const vk::raii::ImageView* textureView = nullptr;
     std::vector<const vk::raii::ImageView*> textureViews;
 
     std::array<vk::DescriptorSetLayout, 2> setLayouts{};
-
-
 };

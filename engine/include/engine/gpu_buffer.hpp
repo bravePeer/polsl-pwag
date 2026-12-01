@@ -9,6 +9,8 @@ struct GpuBuffer
     vk::DeviceSize offset = 0;
     uint32_t count = 0;
     void* mapped = nullptr;
+    std::size_t size;
+    std::size_t stride;
 };
 
 struct GpuImage

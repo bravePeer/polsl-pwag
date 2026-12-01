@@ -8,6 +8,7 @@
 #include "resource/resource_manager.hpp"
 #include "engine/gpu_loader.hpp"
 #include <algorithm>
+#include "resource/resource_material.hpp"
 
 class Renderer
 {
@@ -36,7 +37,7 @@ public:
             int32_t vertexOffset;
         };
 
-        const ResourceTexture* texture = nullptr;
+        const ResourceMaterial* material = nullptr;
         const ResourceMesh* mesh = nullptr;
         Object obj;
     };
@@ -47,11 +48,12 @@ public:
         for(auto& entity : entitiesToRender)
         {
             const auto& meshRender = entity->getComponent<ComponentMeshRenderer>();
-            const auto& [mesh, texture] = meshRender->getMeshTexture();
+            const auto& [mesh, material] = meshRender->getMeshMaterial();
             const auto& meshLocation = mesh->getMeshLocation();
 
+
             drawItems.push_back({
-                .texture = texture,
+                .material = material,
                 .mesh = mesh,
                 .obj = {
                     .uboOffset = meshRender->getUboOffests(),
@@ -63,7 +65,7 @@ public:
         }
 
         std::ranges::sort(drawItems, {}, [](const DrawItem& d) {
-            return std::pair(d.texture->getIndex(), d.obj.indexOffset);
+            return std::pair(d.material->getIndex(), d.obj.indexOffset);
         });
     }
 
@@ -80,22 +82,22 @@ public:
         /// Load all verticies and indicies
         commandBuffer.bindVertexBuffers(0, *veticesBuffer.buffer, {0});
         commandBuffer.bindIndexBuffer(*indicesBuffer.buffer, 0, vk::IndexType::eUint32);
-
+        
         vk::raii::DescriptorSet* lastTextureSet = nullptr;
 
         for(auto& drawItem : drawItems)
         {
-            auto* set = &buffCreator.getTextureDescriptorSets(drawItem.texture->getIndex());
-            if(set != lastTextureSet)
+            auto* textureSet = &buffCreator.getTextureDescriptorSets(drawItem.material->getTextureIndex());
+            if(textureSet != lastTextureSet)
             {
                 commandBuffer.bindDescriptorSets(
                     vk::PipelineBindPoint::eGraphics,
                     pipelineLayout, 
                     1,
-                    **set, 
+                    **textureSet, 
                     {}
                 );
-                lastTextureSet = set;
+                lastTextureSet = textureSet;
             }
 
             commandBuffer.bindDescriptorSets(

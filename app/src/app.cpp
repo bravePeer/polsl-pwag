@@ -9,38 +9,40 @@
 
 void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& scene)
 {
-    resourceManager.load<ResourceMesh>("cube", 
+    auto planeMesh = resourceManager.load<ResourceMesh>("plane",
+        std::make_unique<ResourceMesh::ResourceMeshData>(
+            createCube(1000.f,1000.f,.001f)
+    )).get();
+    auto cubeMesh = resourceManager.load<ResourceMesh>("cube", 
         std::make_unique<ResourceMesh::ResourceMeshData>(
             createCube(.5f,.5f,.5f)
-    ));
-    auto cubeMesh = resourceManager.getResource<ResourceMesh>("cube");
-    resourceManager.load<ResourceMesh>("cone", 
+    )).get();
+    auto coneMesh = resourceManager.load<ResourceMesh>("cone", 
         std::make_unique<ResourceMesh::ResourceMeshData>(
             createCone(.3f, .4f)
-    ));
-    auto coneMesh = resourceManager.getResource<ResourceMesh>("cone");
-    
+    )).get();
 
     auto objMonkey = loadObj("../assets/models/monkey/out/monkey.obj", resourceManager, "obj_monkey").get();
     auto objCube = loadObj("../assets/models/cube/out/cube.obj", resourceManager, "obj_cube").get();
     auto objSimplePlane = loadObj("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane").get();
 
-    auto ref = resourceManager.getResourcesByType<ResourceMesh>();
-    vkEngine.loadMeshes(ref);
-
     auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{0, 255, 0});
     auto textureTexture = resourceManager.load<ResourceTexture>("texture", "../assets/textures/texture_raw.ppm");
-    auto textures = resourceManager.getResourcesByType<ResourceTexture>();
-    vkEngine.loadTextures(textures);
-
+    
+    auto material = resourceManager.load<ResourceMaterial>("testMaterial", glm::vec4{1.f, 0.f, 0.f, 0.f}, textureTexture.get());
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>();
     camera.addComponent<ComponentTransform>();
     camera.addComponent<CompoenentMovement>();
 
+    auto& terrain = scene.createEntity();
+    terrain.addComponent<ComponentMeshRenderer>(planeMesh, material.get());
+    terrain.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, 0.f});
+    
+
     auto& mesh1 = scene.createEntity();
-    mesh1.addComponent<ComponentMeshRenderer>(objSimplePlane, textureDefault.get());
+    mesh1.addComponent<ComponentMeshRenderer>(objSimplePlane, material.get());
     mesh1.addComponent<ComponentTransform>()->setPosition({0.f, -0.5f, -5.5f});
     // mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
     //     auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -49,7 +51,7 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     // });
 
     auto& mesh2 = scene.createEntity();
-    mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, textureTexture.get());
+    mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, material.get());
     mesh2.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, -10.5f});
     mesh2.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -58,7 +60,7 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     });
 
     auto& mesh3 = scene.createEntity();
-    mesh3.addComponent<ComponentMeshRenderer>(coneMesh, textureTexture.get());
+    mesh3.addComponent<ComponentMeshRenderer>(coneMesh, material.get());
     mesh3.addComponent<ComponentTransform>()->setPosition({-.4f, 0.f, -10.5f});
     mesh3.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -71,6 +73,13 @@ void App::init()
 {
     loadScene(vkEngine, resourceManager, scene);
 
+    auto ref = resourceManager.getResourcesByType<ResourceMesh>();
+    vkEngine.loadMeshes(ref);
+    auto textures = resourceManager.getResourcesByType<ResourceTexture>();
+    vkEngine.loadTextures(textures);
+    auto materialsRef = resourceManager.getResourcesByType<ResourceMaterial>();
+    vkEngine.loadMaterials(materialsRef);
+    
     vkEngine.initBuffers(scene.getEntities());
     vkEngine.init();
 

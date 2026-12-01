@@ -14,20 +14,23 @@ struct VertexInput
     float2 texCoord;
 };
 
+// struct FrameUbo {
+//     float4x4 view;
+//     float4x4 proj;
+//     float4x4 cameraPos;
+//     
+// }
+
 struct UniformBuffer {
     float4x4 model;
     float4x4 view;
     float4x4 proj;
 };
-[[vk::binding(0, 0)]]
-ConstantBuffer<UniformBuffer> ubo;
 
 struct PushConstant
 {
     VertexFlags flags;
 };
-[push_constant]
-PushConstant pc;
 
 struct VertexOutput {
     float3 color;
@@ -35,8 +38,20 @@ struct VertexOutput {
     float2 texCoord;
 };
 
+[push_constant]
+PushConstant pc;
+
+[[vk::binding(0, 0)]]
+ConstantBuffer<UniformBuffer> ubo;
+
+struct MaterialUbo {
+    float3 colorBase;
+};
+
 [[vk::binding(0, 1)]]
 Sampler2D texture;
+// [[vk::binding(1, 1)]]
+// ConstantBuffer<MaterialUbo> materialUbo;
 
 [shader("vertex")]
 VertexOutput vertMain(VertexInput inVert) {
