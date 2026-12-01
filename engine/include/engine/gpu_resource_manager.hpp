@@ -6,17 +6,16 @@
 #include "resource/resource_texture.hpp"
 #include <vector>
 #include "engine/gpu_buffer.hpp"
-#include "engine/buffer_creator.hpp"
 #include "engine/immediate_commands.hpp"
 #include "engine/gpu_allocator.hpp"
 #include "engine/vulkan_device.hpp"
 
 /// @brief Loads resources to GPU memory
-class GpuLoader
+class GpuResourceManager
 {
 public:
-    explicit GpuLoader(VulkanDevice& vkDevice, BufferCreator& bufferCreator)
-    : vkDevice(vkDevice), bufferCreator(bufferCreator), immediateCommands(vkDevice), gpuAllocator(vkDevice)
+    explicit GpuResourceManager(VulkanDevice& vkDevice, GpuAllocator& gpuAllocator, ImmediateCommands& immediateCommands)
+    : vkDevice(vkDevice), gpuAllocator(gpuAllocator), immediateCommands(immediateCommands)
     { }
 
     const GpuBuffer& getVertexBuffer() const
@@ -114,9 +113,8 @@ public:
 
 private:
     VulkanDevice& vkDevice;
-    BufferCreator& bufferCreator;
-    ImmediateCommands immediateCommands;
-    GpuAllocator gpuAllocator;
+    GpuAllocator& gpuAllocator;
+    ImmediateCommands& immediateCommands;
 
     /// Resource GPU storage
     GpuBuffer vertexBuffer;
@@ -130,27 +128,9 @@ private:
 
     void copyBuffer(const vk::raii::Buffer& dstBuffer, const vk::raii::Buffer& srcBuffer, vk::DeviceSize size)
     {
-        vk::CommandBufferAllocateInfo allocInfo = {
-            .commandPool = vkDevice.getCommandPool(), 
-            .level = vk::CommandBufferLevel::ePrimary,
-            .commandBufferCount = 1
-        };
-        vk::raii::CommandBuffer commandCopyBuffer = std::move(vkDevice.getDevice().allocateCommandBuffers(allocInfo).front());
-        commandCopyBuffer.begin({
-            .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit
+        immediateCommands.singleTimeCommands([&](const vk::raii::CommandBuffer& cmd){
+            cmd.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{0, 0, size});
         });
-
-        commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{0, 0, size});
-        
-        commandCopyBuffer.end();
-        vkDevice.getQueue().submit(
-            vk::SubmitInfo{
-                .commandBufferCount = 1, 
-                .pCommandBuffers = &*commandCopyBuffer
-            }, 
-            nullptr
-        );
-        vkDevice.getQueue().waitIdle();
     }
 
     void copyBufferToImage(vk::raii::CommandBuffer &commandBuffer, const vk::raii::Buffer &buffer, vk::raii::Image &image, uint32_t width, uint32_t height)
@@ -237,7 +217,6 @@ private:
         );
 
         copyBuffer(vertexBuffer.buffer, stagingBuffer.buffer, bufferSize);
-        vertexBuffer.count = static_cast<uint32_t>(offsetBytes);
     }
 
     /// Stage 2. Create index buffer
@@ -283,6 +262,5 @@ private:
         );
 
         copyBuffer(indexBuffer.buffer, stagingBuffer.buffer, bufferSize);
-        indexBuffer.count = static_cast<uint32_t>(offsetBytes);
     }
 };

@@ -18,8 +18,7 @@
 #include "engine/culling.hpp"
 #include "resource/resource_manager.hpp"
 
-#include "engine/buffer_creator.hpp"
-#include "engine/renderer.hpp"
+#include "engine/scene_renderer.hpp"
 #include "engine/vertex_layout.hpp"
 #include "engine/gpu_allocator.hpp"
 #include "engine/vulkan_device.hpp"
@@ -36,11 +35,10 @@ public:
     explicit VulkanEngine(WindowProvider& windowProvider)
     : windowProvider(windowProvider),
       vkDevice(windowProvider),
-      bufferCreator(vkDevice, gpuAllocator), 
-      gpuLoader(vkDevice, bufferCreator), 
-      renderer(vkDevice, bufferCreator, gpuLoader), 
       gpuAllocator(vkDevice),
-      immediateCommands(vkDevice)
+      immediateCommands(vkDevice),
+      gpuResourceManager(vkDevice, gpuAllocator, immediateCommands), 
+      renderer(vkDevice, gpuAllocator, gpuResourceManager)
     {
         if (!windowProvider.getFramebufferSize || !windowProvider.createSurface)
         {
@@ -69,9 +67,9 @@ public:
         cleanupSwapChain();
     }
 
-    void setCamera(const glm::mat4 &view, glm::mat4 proj)
+    void updateCamera(Entity* entity)
     {
-        bufferCreator.set(view, proj);
+        renderer.updateCamera(entity);
     }
    
     void addEntitiesToDraw(std::vector<Entity*> entitiesToRender)
@@ -79,22 +77,14 @@ public:
         renderer.addEntities(entitiesToRender);
     }
 
-    void setResourceManager(ResourceManager* resourceManager)
-    {
-        renderer.setResourceManager(resourceManager);
-    }
-
     void initBuffers(std::vector<std::unique_ptr<Entity>>& entities)
     {
-        bufferCreator.addToGenerate(entities);
-        bufferCreator.createBuffers();
-        bufferCreator.createDescriptorSet();
-        bufferCreator.bindUboOffsets();
+        renderer.init(entities.size(), gpuResourceManager.getTextureImage(), textureSampler);
     }
 
     void loadMeshes(std::vector<ResourceMesh*>& meshes)
     {
-        gpuLoader.loadMeshes(meshes);
+        gpuResourceManager.loadMeshes(meshes);
     }
     
     void loadTextures(std::vector<ResourceTexture*>& textures)
@@ -103,8 +93,7 @@ public:
         {
             throw std::runtime_error("Need at least one texture!");
         }
-        gpuLoader.loadTextures(textures);
-        bufferCreator.setTextureImage(gpuLoader.getTextureImage());
+        gpuResourceManager.loadTextures(textures);
     }
 
     void loadMaterials(std::vector<ResourceMaterial*>& materials)
@@ -113,7 +102,7 @@ public:
         {
             throw std::runtime_error("Need at least one material!");
         }
-        gpuLoader.loadMaterials(materials);
+        gpuResourceManager.loadMaterials(materials);
     }
     
     void createTextureSampler()
@@ -133,7 +122,6 @@ public:
         };
 
         textureSampler = vk::raii::Sampler(vkDevice.getDevice(), samplerInfo);
-        bufferCreator.setImageSampler(&textureSampler);
     }
 
     void init();
@@ -215,11 +203,10 @@ public:
 private:
     WindowProvider& windowProvider;
     VulkanDevice vkDevice;
-    BufferCreator bufferCreator;
-    GpuLoader gpuLoader;
-    Renderer renderer;
     GpuAllocator gpuAllocator;
     ImmediateCommands immediateCommands;
+    GpuResourceManager gpuResourceManager;
+    SceneRenderer renderer;
 
     vk::raii::Queue graphicsQueue = nullptr;
   
@@ -495,7 +482,7 @@ private:
             .size = sizeof(PushConstant)
         };
 
-        const auto& setLayouts = bufferCreator.getDescriptorSetLayouts();
+        const auto& setLayouts = renderer.getDescriptorSetLayouts();
         vk::PipelineLayoutCreateInfo pipelineLayoutInfo{ 
             .setLayoutCount = setLayouts.size(),
             .pSetLayouts = setLayouts.data(),
@@ -553,7 +540,7 @@ private:
 
     void updateUniformBuffer(uint32_t currentImage)
     {
-        bufferCreator.updateUbo(currentImage);
+        renderer.updateUniformBuffers();
     }
 
     void recordCommandBuffer(uint32_t imageIndex)

@@ -83,7 +83,5 @@ void App::init()
     vkEngine.initBuffers(scene.getEntities());
     vkEngine.init();
 
-    vkEngine.setResourceManager(&resourceManager);
-
     scene.initialize();
 }

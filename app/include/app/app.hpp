@@ -19,7 +19,6 @@ public:
     {
         window.initWindowCallbacks();
 
-        vkEngine.setResourceManager(&resourceManager);
     }
     
     App(const App&) = delete;
@@ -107,9 +106,9 @@ private:
         const float deltaTime = deltaTimeDuration.count();
         scene.update(deltaTime);
         
-        auto camera = scene.getEntityByName("main_camera")->getComponent<ComponentCamera>();
+        auto camera = scene.getEntityByName("main_camera");
 
-        vkEngine.setCamera(camera->getViewMatrix(), camera->getProjectionMatrix());
+        vkEngine.updateCamera(camera);
     }
 
     void render()

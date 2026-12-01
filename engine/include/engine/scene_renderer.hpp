@@ -1,27 +1,25 @@
 #pragma once
 #include <vector>
-#include "engine/buffer_creator.hpp"
 #include "component/entity.hpp"
 #include "component/component_mesh_renderer.hpp"
 #include <vulkan/vulkan_raii.hpp>
 #include "resource/resource_manager.hpp"
-#include "engine/gpu_loader.hpp"
+#include "engine/gpu_resource_manager.hpp"
 #include <algorithm>
 #include "resource/resource_material.hpp"
 #include "engine/vulkan_device.hpp"
+#include "engine/descriptor_manager.hpp"
+#include "component/component_transform.hpp"
+#include "component/component_camera.hpp"
+#include "engine/uniform_storage.hpp"
 
-class Renderer
+class SceneRenderer
 {
 public:
-    Renderer(VulkanDevice& vkDevice, BufferCreator& buffCreator, GpuLoader& gpuLoader)
-    : vkDevice(vkDevice), buffCreator(buffCreator), gpuLoader(gpuLoader)
+    SceneRenderer(VulkanDevice& vkDevice, GpuAllocator& gpuAllocator, GpuResourceManager& gpuResourceManager)
+    : vkDevice(vkDevice), gpuResourceManager(gpuResourceManager), descriptorManger(vkDevice), uboStorageModel(vkDevice, gpuAllocator)
     { }
 
-    void setResourceManager(ResourceManager* rm)
-    {
-        resourceManager = rm;
-    }
- 
     // Most expensive, rare change
     // 1. pipeline / shader
     // 2. material / texture
@@ -31,7 +29,6 @@ public:
     {
         struct Object
         {
-            uint32_t uboOffset;
             uint32_t indicesCount;
             uint32_t indexOffset;
             int32_t vertexOffset;
@@ -39,8 +36,23 @@ public:
 
         const ResourceMaterial* material = nullptr;
         const ResourceMesh* mesh = nullptr;
+        ComponentTransform* transform = nullptr;
         Object obj;
     };
+
+    void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler)
+    {
+        uboStorageModel.create(maxObjects);
+        descriptorManger.createDescriptorSet(uboStorageModel.getBuffer(), images, sampler);
+    }
+
+    void updateCamera(Entity* entity)
+    {
+        auto* camera = entity->getComponent<ComponentCamera>();
+        uboCamera.projection = camera->getProjectionMatrix();
+        uboCamera.view = camera->getViewMatrix();
+        // uboCamera.transform = entity->getComponent<ComponentTransform>()->getPosition();
+    }
 
     void addEntities(const std::vector<Entity*>& entitiesToRender)
     {
@@ -48,15 +60,15 @@ public:
         for(auto& entity : entitiesToRender)
         {
             const auto& meshRender = entity->getComponent<ComponentMeshRenderer>();
+            const auto& transform = entity->getComponent<ComponentTransform>();
             const auto& [mesh, material] = meshRender->getMeshMaterial();
             const auto& meshLocation = mesh->getMeshLocation();
-
 
             drawItems.push_back({
                 .material = material,
                 .mesh = mesh,
+                .transform = transform,
                 .obj = {
-                    .uboOffset = meshRender->getUboOffests(),
                     .indicesCount = static_cast<uint32_t>(meshLocation.indicesCount),
                     .indexOffset = static_cast<uint32_t>(meshLocation.indexOffset),
                     .vertexOffset = static_cast<int32_t>(meshLocation.vertexOffset),
@@ -69,15 +81,23 @@ public:
         });
     }
 
-    void renderMeshes(vk::raii::CommandBuffer& commandBuffer, vk::raii::PipelineLayout& pipelineLayout)
+    void updateUniformBuffers()
     {
-        if(!resourceManager)
+        for(uint32_t i = 0; i < drawItems.size(); i++)
         {
-            throw std::runtime_error("ResourceManager not set");
+            UniformBufferObject ubo = {
+                .model = drawItems[i].transform->getTransform(),
+                .view = uboCamera.view,
+                .proj = uboCamera.projection
+            };
+            uboStorageModel.write(frameId, i,ubo);
         }
+    }
 
-        auto& veticesBuffer = gpuLoader.getVertexBuffer();
-        auto& indicesBuffer = gpuLoader.getIndexBuffer();
+    void renderMeshes(vk::raii::CommandBuffer& commandBuffer, vk::raii::PipelineLayout& pipelineLayout)
+    {   
+        auto& veticesBuffer = gpuResourceManager.getVertexBuffer();
+        auto& indicesBuffer = gpuResourceManager.getIndexBuffer();
         
         /// Load all verticies and indicies
         commandBuffer.bindVertexBuffers(0, *veticesBuffer.buffer, {0});
@@ -85,9 +105,11 @@ public:
         
         vk::raii::DescriptorSet* lastTextureSet = nullptr;
 
-        for(auto& drawItem : drawItems)
+        for(uint32_t i = 0; i < drawItems.size(); i++)
         {
-            auto* textureSet = &buffCreator.getTextureDescriptorSets(drawItem.material->getTextureIndex());
+            auto& drawItem = drawItems[i];
+
+            auto* textureSet = &descriptorManger.getTextureDescriptorSets(drawItem.material->getTextureIndex());
             if(textureSet != lastTextureSet)
             {
                 commandBuffer.bindDescriptorSets(
@@ -104,8 +126,8 @@ public:
                 vk::PipelineBindPoint::eGraphics,
                 pipelineLayout, 
                 0,
-                *buffCreator.getUboDescriptorSets(), 
-                drawItem.obj.uboOffset
+                *descriptorManger.getUboDescriptorSets(), 
+                uboStorageModel.offset(frameId, i)
             );
 
             commandBuffer.drawIndexed(
@@ -118,12 +140,20 @@ public:
         }
     }
 
+    const std::array<vk::DescriptorSetLayout, 2>& getDescriptorSetLayouts()
+    {
+        return descriptorManger.getDescriptorSetLayouts();
+    }
+
 private:
     VulkanDevice& vkDevice;
-    BufferCreator& buffCreator;
-    GpuLoader& gpuLoader;
+    GpuResourceManager& gpuResourceManager;
+    DescriptorManager descriptorManger;
+
+    uint32_t frameId = 0;
 
     std::vector<DrawItem> drawItems;
-
-    ResourceManager* resourceManager = nullptr;
+    UniformStorage<UniformBufferObject> uboStorageModel;
+    /// @brief Add as diffrent ubo, for now is simple storage
+    UboCamera uboCamera;
 };

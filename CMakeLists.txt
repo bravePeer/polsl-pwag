@@ -22,6 +22,7 @@ add_compile_options(
     -Wall 
     -Wextra 
     -Wpedantic
+    -Werror=return-type
     # -Wshadow
     # -Werror
 )

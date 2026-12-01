@@ -32,16 +32,6 @@ public:
         return std::pair<const ResourceMesh*, const ResourceMaterial*>(mesh, material);
     }
 
-    uint32_t getUboOffests() const
-    {
-        return uboOffset;
-    }
-    
-    void setOffests(uint32_t uboOffsett)
-    {
-        uboOffset = uboOffsett;
-    }
-
     uint32_t getTextureIndex() const
     {
         return material->getTextureIndex();

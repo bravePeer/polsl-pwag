@@ -30,11 +30,13 @@ public:
 
     void endSingleTimeCommands(vk::raii::CommandBuffer&& commandBuffer)
     {
-        auto& queue = vkDevice.getQueue();
-
         commandBuffer.end();
-
-        vk::SubmitInfo submitInfo{.commandBufferCount = 1, .pCommandBuffers = &*commandBuffer};
+        
+        auto& queue = vkDevice.getQueue();
+        vk::SubmitInfo submitInfo{
+            .commandBufferCount = 1, 
+            .pCommandBuffers = &*commandBuffer
+        };
         queue.submit(submitInfo, nullptr);
         queue.waitIdle();
     }
