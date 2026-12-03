@@ -156,7 +156,20 @@ public:
         return vk::raii::ImageView(vkDevice.getDevice(), imageViewInfo);
     }
 
+    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features)
+    {
+        for(const auto format : candidates)
+        {
+            vk::FormatProperties formatProperties = vkDevice.getPhysicalDevice().getFormatProperties(format);
+            if(((tiling == vk::ImageTiling::eLinear) && ((formatProperties.linearTilingFeatures & features) == features))
+                || ((tiling == vk::ImageTiling::eOptimal) && ((formatProperties.optimalTilingFeatures & features) == features)))
+            {
+                return format;
+            }
+        }
+        throw std::runtime_error("No format supported");
+    }
+
 private:
     VulkanDevice& vkDevice;
-
 };

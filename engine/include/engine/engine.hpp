@@ -18,10 +18,12 @@
 #include "engine/culling.hpp"
 #include "resource/resource_manager.hpp"
 
+#include "engine/vulkan_device.hpp"
+#include "engine/swapchain.hpp"
 #include "engine/scene_renderer.hpp"
 #include "engine/vertex_layout.hpp"
 #include "engine/gpu_allocator.hpp"
-#include "engine/vulkan_device.hpp"
+#include "engine/depth_target.hpp"
 
 struct PushConstant
 {
@@ -38,21 +40,11 @@ public:
       gpuAllocator(vkDevice),
       immediateCommands(vkDevice),
       gpuResourceManager(vkDevice, gpuAllocator, immediateCommands), 
-      renderer(vkDevice, gpuAllocator, gpuResourceManager)
+      renderer(vkDevice, gpuAllocator, gpuResourceManager),
+      swapchain(windowProvider, vkDevice),
+      depthTarget(gpuAllocator, immediateCommands)
     {
-        if (!windowProvider.getFramebufferSize || !windowProvider.createSurface)
-        {
-            throw std::invalid_argument("WindowProvider: missing callback");
-        }
-        vkDevice.createInstance();
-        vkDevice.createSurface();
-        vkDevice.pickPhysicalDevice();
-        vkDevice.createLogicalDevice();
-    
-        createSwapChain();
-        createImageViews();
-        vkDevice.createCommandPool();
-        createDepthResources();
+        depthTarget.create(swapchain.getExtent());
 
         createTextureSampler();
 
@@ -63,8 +55,6 @@ public:
     ~VulkanEngine() noexcept
     {
         vkDevice.waitIdle();
-
-        cleanupSwapChain();
     }
 
     void updateCamera(Entity* entity)
@@ -105,6 +95,11 @@ public:
         gpuResourceManager.loadMaterials(materials);
     }
     
+    void notifyWindowResized()
+    {
+        framebufferResized = true;
+    }
+
     void createTextureSampler()
     {
         vk::PhysicalDeviceProperties properties = vkDevice.getPhysicalDevice().getProperties();
@@ -129,6 +124,14 @@ public:
     VulkanEngine(const VulkanEngine&) = delete;
     VulkanEngine& operator=(const VulkanEngine&) = delete;
 
+    void recreate()
+    {
+        if(swapchain.recreate())
+        {
+            depthTarget.recreate(swapchain.getExtent());
+        }
+    }
+
     void drawFrame()
     {
         
@@ -137,23 +140,17 @@ public:
 			throw std::runtime_error("Failed to wait for fence! Error: " + vk::to_string(fenceResult));
 		}
 
-        auto [result, imageIndex] = swapChain.acquireNextImage(UINT64_MAX, *presentCompleteSemaphore, nullptr);
-
-        if (result == vk::Result::eErrorOutOfDateKHR)
+        auto imageIndex = swapchain.acquire(presentCompleteSemaphore);
+        if(!imageIndex.has_value())
         {
-            recreateSwapChain();
+            recreate();
             return;
-        }
-        if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR)
-        {
-            assert(result == vk::Result::eTimeout || result == vk::Result::eNotReady);
-            throw std::runtime_error("failed to acquire swap chain image!");
         }
 
 		vkDevice.getDevice().resetFences(*drawFence);
         updateUniformBuffer(0);
         
-        recordCommandBuffer(imageIndex);
+        recordCommandBuffer(*imageIndex);
 
         vk::PipelineStageFlags waitDestinationStageMask(vk::PipelineStageFlagBits::eColorAttachmentOutput);
         const vk::SubmitInfo   submitInfo{
@@ -163,41 +160,21 @@ public:
             .commandBufferCount   = 1,
             .pCommandBuffers      = &*commandBuffer,
             .signalSemaphoreCount = 1,
-            .pSignalSemaphores    = &*renderFinishedSemaphores[imageIndex]
+            .pSignalSemaphores    = &*swapchain.getRenderFinished(*imageIndex)
         };
-        
+
         vkDevice.getQueue().submit(submitInfo, *drawFence);
              
-        const vk::PresentInfoKHR presentInfoKHR{
-            .waitSemaphoreCount = 1,
-            .pWaitSemaphores    = &*renderFinishedSemaphores[imageIndex],
-            .swapchainCount     = 1,
-            .pSwapchains        = &*swapChain,
-            .pImageIndices      = &imageIndex
-        };
-        result = vkDevice.getQueue().presentKHR(presentInfoKHR);
-
-        if ((result == vk::Result::eSuboptimalKHR) || (result == vk::Result::eErrorOutOfDateKHR) || framebufferResized)
+        if(!swapchain.present(*imageIndex) || framebufferResized)
         {
             framebufferResized = false;
-            recreateSwapChain();
-            return;
-        }
-        else
-        {
-            // There are no other success codes than eSuccess; on any error code, presentKHR already threw an exception.
-            assert(result == vk::Result::eSuccess);
+            recreate();
         }
     }
 
     void wait()
     {
         vkDevice.waitIdle();
-    }
-
-    void setWindowResized(bool resized)
-    {
-        framebufferResized = resized;
     }
 
 private:
@@ -208,200 +185,24 @@ private:
     GpuResourceManager gpuResourceManager;
     SceneRenderer renderer;
 
-    vk::raii::Queue graphicsQueue = nullptr;
-  
-
-    vk::raii::Semaphore presentCompleteSemaphore = nullptr;
-    // vk::raii::Semaphore renderFinishedSemaphore  = nullptr;
-    std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
+    /// @brief In FrameSync
     vk::raii::Fence     drawFence                = nullptr;
-
-
-
-    /// Chain
-    vk::raii::SwapchainKHR swapChain = nullptr;
-    std::vector<vk::Image> swapChainImages;
-    vk::SurfaceFormatKHR   swapChainSurfaceFormat;
-    vk::Extent2D           swapChainExtent;
-    
-    // views
-    std::vector<vk::raii::ImageView> swapChainImageViews;
+    vk::raii::Semaphore presentCompleteSemaphore = nullptr;
 
     vk::raii::PipelineLayout pipelineLayout = nullptr;
     vk::raii::Pipeline graphicsPipeline = nullptr;
-    
 
     vk::raii::CommandBuffer commandBuffer = nullptr;
     vk::raii::Sampler      textureSampler     = nullptr;
     bool framebufferResized = false;
 
-    ResourceManager* resourceManager = nullptr;
-
-    vk::raii::ImageView textureImageView = nullptr; /// @todo Temporary here
-
-
-    vk::raii::Image depthImage = nullptr;
-    vk::raii::DeviceMemory  depthImageMemory = nullptr;
-    vk::raii::ImageView depthImageView = nullptr;
-    vk::Format depthFormat;
-
-    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features)
-    {
-        for(const auto format : candidates)
-        {
-            vk::FormatProperties formatProperties = vkDevice.getPhysicalDevice().getFormatProperties(format);
-            if(((tiling == vk::ImageTiling::eLinear) && ((formatProperties.linearTilingFeatures & features) == features))
-                || ((tiling == vk::ImageTiling::eOptimal) && ((formatProperties.optimalTilingFeatures & features) == features)))
-            {
-                return format;
-            }
-        }
-        throw std::runtime_error("No format supported");
-    }
-
-    vk::Format findDepthFormat()
-    {
-        return findSupportedFormat({vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint},
-            vk::ImageTiling::eOptimal, vk::FormatFeatureFlagBits::eDepthStencilAttachment);
-    }
-
-    void createDepthResources()
-    {
-        depthFormat = findDepthFormat();
-        std::tie(depthImage, depthImageMemory) = gpuAllocator.createImage(
-            swapChainExtent.width,
-            swapChainExtent.height,
-            depthFormat,
-            vk::ImageTiling::eOptimal,
-            vk::ImageUsageFlagBits::eDepthStencilAttachment,
-            vk::MemoryPropertyFlagBits::eDeviceLocal
-        );
-
-        depthImageView = immediateCommands.createImageView(depthImage, depthFormat, vk::ImageAspectFlagBits::eDepth);
-    }
+    Swapchain swapchain;
+    DepthTarget depthTarget;
 
     void createSyncObjects()
     {
         presentCompleteSemaphore = vk::raii::Semaphore(vkDevice.getDevice(), vk::SemaphoreCreateInfo());
         drawFence                = vk::raii::Fence(vkDevice.getDevice(), {.flags = vk::FenceCreateFlagBits::eSignaled});
-        for(size_t i = 0; i < swapChainImages.size(); i++)
-        {
-            renderFinishedSemaphores.emplace_back(vkDevice.getDevice(), vk::SemaphoreCreateInfo());
-        }
-    }
-
-    void recreateFinishedSemaphores()
-    {
-        for(size_t i = 0; i < swapChainImages.size(); i++)
-        {
-            renderFinishedSemaphores.emplace_back(vkDevice.getDevice(), vk::SemaphoreCreateInfo());
-        }
-    }
-
-    void recreateSwapChain()
-    {
-        auto [width, height] = windowProvider.getFramebufferSize();
-        if(width == 0 || height == 0)
-        {
-            return;
-        }
-
-        vkDevice.waitIdle();
-        cleanupSwapChain();
-        createSwapChain();
-        recreateFinishedSemaphores();
-        createImageViews();
-        createDepthResources();
-    }
-
-    void cleanupSwapChain()
-    {
-        swapChainImageViews.clear();
-        swapChain = nullptr;
-        renderFinishedSemaphores.clear();
-    }
-    
-    vk::SurfaceFormatKHR chooseSwapSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& availableFormats) {
-        const auto formatIt = std::ranges::find_if(
-            availableFormats,
-            [](const auto &format) { 
-                return (format.format == vk::Format::eB8G8R8A8Srgb 
-                    && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear); 
-            }
-        );
-        return formatIt != availableFormats.end() ? *formatIt : availableFormats[0];
-    }
-
-    vk::Extent2D chooseSwapExtent(vk::SurfaceCapabilitiesKHR const &capabilities)
-    {
-        // currentExtent is only set to the special "undefined" value described above
-        // when the window manager lets us choose the extent ourselves; any other value
-        // means the vkDevice.getSurface() already dictates a fixed extent that we must use as-is.
-        if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
-        {
-            return capabilities.currentExtent;
-        }
-
-        auto [framebufferWidth, framebufferHeight] = windowProvider.getFramebufferSize();
-
-        return {
-            std::clamp<uint32_t>(framebufferWidth, capabilities.minImageExtent.width, capabilities.maxImageExtent.width),
-            std::clamp<uint32_t>(framebufferHeight, capabilities.minImageExtent.height, capabilities.maxImageExtent.height)
-        };
-    }
-
-    uint32_t chooseSwapMinImageCount(vk::SurfaceCapabilitiesKHR const &surfaceCapabilities)
-    {
-        auto minImageCount = std::max(3u, surfaceCapabilities.minImageCount);
-        if ((0 < surfaceCapabilities.maxImageCount) && (surfaceCapabilities.maxImageCount < minImageCount))
-        {
-            minImageCount = surfaceCapabilities.maxImageCount;
-        }
-        return minImageCount;
-    }
-
-    void createSwapChain()
-    {
-        vk::SurfaceCapabilitiesKHR surfaceCapabilities = vkDevice.getPhysicalDevice().getSurfaceCapabilitiesKHR(*vkDevice.getSurface());
-        swapChainExtent = chooseSwapExtent(surfaceCapabilities);
-        uint32_t minImageCount = chooseSwapMinImageCount(surfaceCapabilities);
-
-        std::vector<vk::SurfaceFormatKHR> availableFormats = vkDevice.getPhysicalDevice().getSurfaceFormatsKHR(*vkDevice.getSurface());
-        swapChainSurfaceFormat = chooseSwapSurfaceFormat(availableFormats);
-
-        vk::SwapchainCreateInfoKHR info{
-            .surface          = *vkDevice.getSurface(),
-            .minImageCount    = minImageCount,
-            .imageFormat      = swapChainSurfaceFormat.format,
-            .imageColorSpace  = swapChainSurfaceFormat.colorSpace,
-            .imageExtent      = swapChainExtent,
-            .imageArrayLayers = 1,
-            .imageUsage       = vk::ImageUsageFlagBits::eColorAttachment,
-            .imageSharingMode = vk::SharingMode::eExclusive,
-            .preTransform     = surfaceCapabilities.currentTransform,
-            .compositeAlpha   = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-            .presentMode      = vk::PresentModeKHR::eFifo,
-            .clipped          = true
-        };
-        swapChain = vk::raii::SwapchainKHR(vkDevice.getDevice(), info);
-        swapChainImages = swapChain.getImages();
-    }
-
-    void createImageViews()
-    {
-        assert(swapChainImageViews.empty());
-
-        vk::ImageViewCreateInfo imageViewCreateInfo{ 
-            .viewType         = vk::ImageViewType::e2D,
-            .format           = swapChainSurfaceFormat.format,
-            .subresourceRange = { vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 }
-        };
-
-        for (const auto& image : swapChainImages)
-        {
-            imageViewCreateInfo.image = image;
-            swapChainImageViews.emplace_back(vkDevice.getDevice(), imageViewCreateInfo);
-        }
     }
 
     void createGraphicsPipeline()
@@ -419,6 +220,7 @@ private:
             .pVertexAttributeDescriptions = attributeDescriptions.data()
         };
 
+        vk::Extent2D swapChainExtent = swapchain.getExtent();
         vk::PipelineInputAssemblyStateCreateInfo inputAssembly{
             .topology = vk::PrimitiveTopology::eTriangleList
         };
@@ -517,8 +319,8 @@ private:
             },
             {
                 .colorAttachmentCount = 1, 
-                .pColorAttachmentFormats = &swapChainSurfaceFormat.format,
-                .depthAttachmentFormat = depthFormat
+                .pColorAttachmentFormats = &swapchain.getFormat(),
+                .depthAttachmentFormat = depthTarget.getFormat()
             }
         };
 
@@ -545,12 +347,13 @@ private:
 
     void recordCommandBuffer(uint32_t imageIndex)
     {
+        vk::Extent2D swapChainExtent = swapchain.getExtent();
         commandBuffer.begin({});
 
         // Transition the image layout for rendering
         immediateCommands.transitionImageLayout(
             commandBuffer,
-            swapChainImages[imageIndex],
+            swapchain.getImage(imageIndex),
             vk::ImageLayout::eUndefined,
             vk::ImageLayout::eColorAttachmentOptimal,
             {},
@@ -562,7 +365,7 @@ private:
 
         immediateCommands.transitionImageLayout(
             commandBuffer,
-            *depthImage,
+            depthTarget.getImage(),
             vk::ImageLayout::eUndefined,
             vk::ImageLayout::eDepthAttachmentOptimal,
             vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
@@ -575,7 +378,7 @@ private:
         // Set up the color attachment
         vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
         vk::RenderingAttachmentInfo attachmentInfo = {
-            .imageView   = swapChainImageViews[imageIndex],
+            .imageView   = swapchain.getImageView(imageIndex),
             .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
             .loadOp      = vk::AttachmentLoadOp::eClear,
             .storeOp     = vk::AttachmentStoreOp::eStore,
@@ -584,7 +387,7 @@ private:
         
         vk::ClearValue clearDepth = vk::ClearDepthStencilValue(1.0f, 0);
         vk::RenderingAttachmentInfo depthAttachmentInfo = {
-            .imageView = depthImageView,
+            .imageView = depthTarget.getImageView(),
             .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
             .loadOp = vk::AttachmentLoadOp::eClear,
             .storeOp = vk::AttachmentStoreOp::eDontCare,
@@ -593,7 +396,10 @@ private:
 
         // Set up the rendering info
         vk::RenderingInfo renderingInfo = {
-            .renderArea           = {.offset = {0, 0}, .extent = swapChainExtent},
+            .renderArea           = {
+                .offset = {0, 0}, 
+                .extent = swapChainExtent
+            },
             .layerCount           = 1,
             .colorAttachmentCount = 1,
             .pColorAttachments    = &attachmentInfo,
@@ -636,7 +442,7 @@ private:
         // Transition the image layout for presentation
         immediateCommands.transitionImageLayout(
             commandBuffer,
-            swapChainImages[imageIndex],
+            swapchain.getImage(imageIndex),
             vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::ePresentSrcKHR,
             vk::AccessFlagBits2::eColorAttachmentWrite,

@@ -15,6 +15,7 @@ public:
     App(int width, int height, const char* title)
     : window(width, height, title, input),
       vkEngine(windowProvider),
+      appWindowResize(vkEngine),
       appClose(shouldExit)
     {
         window.initWindowCallbacks();
@@ -75,6 +76,8 @@ private:
       }
     };
     VulkanEngine vkEngine;
+    AppWindowResize appWindowResize;
+
     ResourceManager resourceManager;
     SceneCulling culling;
 

@@ -24,7 +24,18 @@ class VulkanDevice
 public:
      explicit VulkanDevice(WindowProvider& windowProvider)
     : windowProvider(windowProvider)
-    { }
+    {
+        if (!windowProvider.getFramebufferSize || !windowProvider.createSurface)
+        {
+            throw std::invalid_argument("WindowProvider: missing callback");
+        }
+        
+        createInstance();     
+        createSurface();      
+        pickPhysicalDevice(); 
+        createLogicalDevice();
+        createCommandPool();
+    }
 
     void createInstance()
     {
