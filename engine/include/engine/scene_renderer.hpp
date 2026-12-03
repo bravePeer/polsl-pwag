@@ -12,12 +12,24 @@
 #include "component/component_transform.hpp"
 #include "component/component_camera.hpp"
 #include "engine/uniform_storage.hpp"
+#include "engine/graphics_pipeline.hpp"
+#include "engine/vertex_layout.hpp"
+#include <optional>
+#include <array>
+
+struct PushConstant
+{
+    uint32_t flags;
+};
 
 class SceneRenderer
 {
 public:
     SceneRenderer(VulkanDevice& vkDevice, GpuAllocator& gpuAllocator, GpuResourceManager& gpuResourceManager)
-    : vkDevice(vkDevice), gpuResourceManager(gpuResourceManager), descriptorManger(vkDevice), uboStorageModel(vkDevice, gpuAllocator)
+    : vkDevice(vkDevice), 
+      gpuResourceManager(gpuResourceManager), 
+      descriptorManger(vkDevice), 
+      uboStorageModel(vkDevice, gpuAllocator)
     { }
 
     // Most expensive, rare change
@@ -40,10 +52,11 @@ public:
         Object obj;
     };
 
-    void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler)
+    void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler, vk::Format colorFormat, vk::Format depthFormat)
     {
         uboStorageModel.create(maxObjects);
         descriptorManger.createDescriptorSet(uboStorageModel.getBuffer(), images, sampler);
+        pipeline.emplace(vkDevice, createPipelineConfig(colorFormat, depthFormat));
     }
 
     void updateCamera(Entity* entity)
@@ -94,7 +107,28 @@ public:
         }
     }
 
-    void renderMeshes(vk::raii::CommandBuffer& commandBuffer, vk::raii::PipelineLayout& pipelineLayout)
+    void render(vk::raii::CommandBuffer& commandBuffer)
+    {
+        assert(pipeline);
+        
+        // Rendering commands will go here
+        commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline->getPipeline());
+        
+        PushConstant pc{
+            .flags = 4
+        };
+        
+        commandBuffer.pushConstants<PushConstant>(
+            pipeline->getPipelineLayout(), 
+            vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 
+            0, 
+            pc
+        );
+        
+        renderMeshes(commandBuffer);
+    }
+
+    void renderMeshes(vk::raii::CommandBuffer& commandBuffer)
     {   
         auto& veticesBuffer = gpuResourceManager.getVertexBuffer();
         auto& indicesBuffer = gpuResourceManager.getIndexBuffer();
@@ -114,7 +148,7 @@ public:
             {
                 commandBuffer.bindDescriptorSets(
                     vk::PipelineBindPoint::eGraphics,
-                    pipelineLayout, 
+                    pipeline->getPipelineLayout(), 
                     1,
                     **textureSet, 
                     {}
@@ -124,7 +158,7 @@ public:
 
             commandBuffer.bindDescriptorSets(
                 vk::PipelineBindPoint::eGraphics,
-                pipelineLayout, 
+                pipeline->getPipelineLayout(), 
                 0,
                 *descriptorManger.getUboDescriptorSets(), 
                 uboStorageModel.offset(frameId, i)
@@ -149,11 +183,37 @@ private:
     VulkanDevice& vkDevice;
     GpuResourceManager& gpuResourceManager;
     DescriptorManager descriptorManger;
-
+    std::optional<GraphicsPipeline> pipeline;
+    
     uint32_t frameId = 0;
 
     std::vector<DrawItem> drawItems;
     UniformStorage<UniformBufferObject> uboStorageModel;
     /// @brief Add as diffrent ubo, for now is simple storage
     UboCamera uboCamera;
+
+    GraphicsPipelineConfig createPipelineConfig(vk::Format colorFormat, vk::Format depthFormat)
+    {
+        static const std::array<vk::PushConstantRange, 1> pushConstants = {{
+            {
+                .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+                .offset = 0,
+                .size = sizeof(PushConstant)
+            }
+        }};
+
+        GraphicsPipelineConfig config{
+            .shaderPath = "shaders/slang.spv",
+            .colorFormat = colorFormat,
+            .depthFormat = depthFormat,
+            .setLayouts = getDescriptorSetLayouts(),
+            .pushConstants = pushConstants,
+            .vertexBindings = getBindingDescriptions(),
+            .vertexAttributes = getAttributeDescriptions(),
+            .depthTest = true,
+            .blending = true,
+            .depthWrite = true
+        };
+        return config;
+    }
 };

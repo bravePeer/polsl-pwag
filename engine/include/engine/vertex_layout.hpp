@@ -2,21 +2,26 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <cstddef>
+#include <glm/glm.hpp>
+#include "resource/vertex.hpp"
 
 static_assert(sizeof(Vertex) == 2 * sizeof(glm::vec3) + sizeof(glm::vec2));
 
-inline vk::VertexInputBindingDescription getBindingDescription()
+inline const std::array<vk::VertexInputBindingDescription, 1>& getBindingDescriptions()
 {
-    return {
-        .binding = 0,
-        .stride = sizeof(Vertex),
-        .inputRate = vk::VertexInputRate::eVertex
-    };
+    static const std::array<vk::VertexInputBindingDescription, 1> data {{
+        {
+            .binding = 0,
+            .stride = sizeof(Vertex),
+            .inputRate = vk::VertexInputRate::eVertex
+        }
+    }};
+    return data;
 }
 
-inline std::array<vk::VertexInputAttributeDescription, 3> getAttributeDescriptions()
+inline const std::array<vk::VertexInputAttributeDescription, 3>& getAttributeDescriptions()
 {
-    return {{
+    static const std::array<vk::VertexInputAttributeDescription, 3> data {{
         {
             .location = 0,
             .binding = 0,
@@ -36,4 +41,5 @@ inline std::array<vk::VertexInputAttributeDescription, 3> getAttributeDescriptio
             .offset = offsetof(Vertex, texCoord)
         }
     }};
+    return data;
 }

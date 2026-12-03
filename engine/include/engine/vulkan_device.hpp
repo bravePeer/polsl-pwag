@@ -4,13 +4,11 @@
 ///@todo remove not necessary
 #include <iostream>
 #include <stdexcept>
-#include <cstdlib>
 #include <map>
 #include <fstream>
 #include <chrono>
 #include <functional>
-#include <optional>
-
+#include "engine/config.hpp"
 
 struct WindowProvider
 {
@@ -29,7 +27,6 @@ public:
         {
             throw std::invalid_argument("WindowProvider: missing callback");
         }
-        
         createInstance();     
         createSurface();      
         pickPhysicalDevice(); 
@@ -89,8 +86,6 @@ public:
 
         /// Extensions
         auto requiredExtensions = windowProvider.instanceExtensions;
-
-        // auto extensionProperties = context.enumerateInstanceExtensionProperties();
         auto unsupportedPropertyIt = std::ranges::find_if(
             requiredExtensions, 
             [&extensionProperties](auto const &requiredExtension){
@@ -99,7 +94,8 @@ public:
                     [requiredExtension](auto const &extensionProperty){
                         return strcmp(extensionProperty.extensionName, requiredExtension) == 0;
                     });
-            });
+            }
+        );
 
         if(unsupportedPropertyIt != requiredExtensions.end())
         {

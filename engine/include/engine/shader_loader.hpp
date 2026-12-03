@@ -4,6 +4,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 
 class ShaderLoader
 {
@@ -26,7 +27,7 @@ public:
     ShaderLoader() = delete;
     ShaderLoader(const ShaderLoader&) = delete;
 
-    vk::PipelineShaderStageCreateInfo* getShaderStages()
+    const std::array<vk::PipelineShaderStageCreateInfo, 2>& getShaderStages() const
     {
         return shaderStages;
     }
@@ -34,7 +35,7 @@ public:
 private:
     vk::raii::Device& device;
     vk::raii::ShaderModule shaderModule;
-    vk::PipelineShaderStageCreateInfo shaderStages[2];
+    std::array<vk::PipelineShaderStageCreateInfo, 2> shaderStages;
 
     [[nodiscard]] vk::raii::ShaderModule createShaderModule(const std::vector<char>& code) const
     {

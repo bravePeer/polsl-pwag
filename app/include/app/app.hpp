@@ -8,6 +8,7 @@
 
 #include "resource/resource_manager.hpp"
 #include "app/app_event_listener.hpp"
+#include "engine/culling.hpp"
 
 class App
 {

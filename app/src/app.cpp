@@ -81,7 +81,6 @@ void App::init()
     vkEngine.loadMaterials(materialsRef);
     
     vkEngine.initBuffers(scene.getEntities());
-    vkEngine.init();
 
     scene.initialize();
 }
