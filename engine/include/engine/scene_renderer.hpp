@@ -94,7 +94,7 @@ public:
         });
     }
 
-    void updateUniformBuffers()
+    void updateUniformBuffers(uint32_t frame)
     {
         for(uint32_t i = 0; i < drawItems.size(); i++)
         {
@@ -103,11 +103,11 @@ public:
                 .view = uboCamera.view,
                 .proj = uboCamera.projection
             };
-            uboStorageModel.write(frameId, i,ubo);
+            uboStorageModel.write(frame, i, ubo);
         }
     }
 
-    void render(vk::raii::CommandBuffer& commandBuffer)
+    void render(vk::raii::CommandBuffer& commandBuffer, uint32_t frame)
     {
         assert(pipeline);
         
@@ -125,10 +125,10 @@ public:
             pc
         );
         
-        renderMeshes(commandBuffer);
+        renderMeshes(commandBuffer, frame);
     }
 
-    void renderMeshes(vk::raii::CommandBuffer& commandBuffer)
+    void renderMeshes(vk::raii::CommandBuffer& commandBuffer, uint32_t frame)
     {   
         auto& veticesBuffer = gpuResourceManager.getVertexBuffer();
         auto& indicesBuffer = gpuResourceManager.getIndexBuffer();
@@ -161,7 +161,7 @@ public:
                 pipeline->getPipelineLayout(), 
                 0,
                 *descriptorManger.getUboDescriptorSets(), 
-                uboStorageModel.offset(frameId, i)
+                uboStorageModel.offset(frame, i)
             );
 
             commandBuffer.drawIndexed(
@@ -185,8 +185,6 @@ private:
     DescriptorManager descriptorManger;
     std::optional<GraphicsPipeline> pipeline;
     
-    uint32_t frameId = 0;
-
     std::vector<DrawItem> drawItems;
     UniformStorage<UniformBufferObject> uboStorageModel;
     /// @brief Add as diffrent ubo, for now is simple storage

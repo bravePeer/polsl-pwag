@@ -49,21 +49,21 @@ public:
         textureDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), textureLayoutInfo);
     }
 
-    void createDescriptorPool(uint32_t textureViewsCoun)
+    void createDescriptorPool(uint32_t textureViewsCount)
     {
         std::array<vk::DescriptorPoolSize, 2> poolSize = {{
             {
                 .type = vk::DescriptorType::eUniformBufferDynamic,  
-                .descriptorCount = 1 /// @todo Add max frame in flight
+                .descriptorCount = 1
             },
             {
                 .type = vk::DescriptorType::eCombinedImageSampler,
-                .descriptorCount = std::max(textureViewsCoun, 1u) /// @todo Add max frame in flight
+                .descriptorCount = std::max(textureViewsCount, 1u)
             }
         }};
         vk::DescriptorPoolCreateInfo poolInfo{ 
             .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, 
-            .maxSets = 1 /* ubo set */ + textureViewsCoun /* texture sets */,  /// @todo Add max frame in flight
+            .maxSets = 1 /* ubo set */ + textureViewsCount /* texture sets */,
             .poolSizeCount = static_cast<uint32_t>(poolSize.size()),
             .pPoolSizes = poolSize.data()
         };
@@ -114,7 +114,6 @@ private:
             .pSetLayouts = &(*uboDescriptorSetLayout)
         };
 
-        /// @todo Add frames in flight
         uboDescriptorSet = std::move(vkDevice.getDevice().allocateDescriptorSets(allocInfo).front());
         vk::DescriptorBufferInfo bufferInfo{
             .buffer = buffer.buffer, 
@@ -123,7 +122,7 @@ private:
         };
 
         vk::WriteDescriptorSet descriptorWrite = {
-            .dstSet          = *uboDescriptorSet, /// @todo Change to frames in flight
+            .dstSet          = *uboDescriptorSet,
             .dstBinding      = 0,
             .dstArrayElement = 0,
             .descriptorCount = 1,
@@ -134,7 +133,6 @@ private:
         vkDevice.getDevice().updateDescriptorSets(descriptorWrite, {});
     }
 
-    /// @todo Add frames in flight
     void allocateTextureSets(const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
     {
         if(images.empty())
@@ -152,7 +150,6 @@ private:
         };
         textureDescriptorSets = vkDevice.getDevice().allocateDescriptorSets(allocInfo);
 
-
         std::vector<vk::DescriptorImageInfo> imageInfos;
         std::vector<vk::WriteDescriptorSet> descriptorWrites;
         imageInfos.reserve(texturesCount);
@@ -167,7 +164,7 @@ private:
             });
 
             descriptorWrites.push_back({
-                .dstSet          = *textureDescriptorSets[i], /// @todo Change to frames in flight
+                .dstSet          = *textureDescriptorSets[i],
                 .dstBinding      = 0,
                 .dstArrayElement = 0,
                 .descriptorCount = 1,

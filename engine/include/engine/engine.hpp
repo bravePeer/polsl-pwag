@@ -6,6 +6,7 @@
 #include "engine/scene_renderer.hpp"
 #include "engine/gpu_allocator.hpp"
 #include "engine/depth_target.hpp"
+#include "engine/frame_sync.hpp"
 
 /// @todo Add setupDebugMessenger();
 class VulkanEngine
@@ -18,14 +19,15 @@ public:
       gpuResourceManager(vkDevice, gpuAllocator, immediateCommands), 
       renderer(vkDevice, gpuAllocator, gpuResourceManager),
       swapchain(windowProvider, vkDevice),
-      depthTarget(gpuAllocator, immediateCommands)
+      depthTarget(gpuAllocator, immediateCommands),
+      frameSync(vkDevice)
     {
         depthTarget.create(swapchain.getExtent());
 
         createTextureSampler();
 
-        createCommandBuffer();
-        createSyncObjects();
+        // createCommandBuffer();
+        // createSyncObjects();
     }
 
     ~VulkanEngine() noexcept
@@ -108,20 +110,22 @@ public:
 
     void drawFrame()
     {
-        
-		if (auto fenceResult = vkDevice.getDevice().waitForFences(*drawFence, vk::True, UINT64_MAX); fenceResult != vk::Result::eSuccess)
+        auto& sync = frameSync.getCurrent();
+
+        auto fenceResult = vkDevice.getDevice().waitForFences(*sync.drawFence, vk::True, UINT64_MAX);
+		if(fenceResult != vk::Result::eSuccess)
 		{
 			throw std::runtime_error("Failed to wait for fence! Error: " + vk::to_string(fenceResult));
 		}
 
-        auto imageIndex = swapchain.acquire(presentCompleteSemaphore);
+        auto imageIndex = swapchain.acquire(sync.imageAvailable);
         if(!imageIndex.has_value())
         {
             recreate();
             return;
         }
 
-		vkDevice.getDevice().resetFences(*drawFence);
+		vkDevice.getDevice().resetFences(*sync.drawFence);
         updateUniformBuffer();
         
         recordCommandBuffer(*imageIndex);
@@ -129,21 +133,22 @@ public:
         vk::PipelineStageFlags waitDestinationStageMask(vk::PipelineStageFlagBits::eColorAttachmentOutput);
         const vk::SubmitInfo   submitInfo{
             .waitSemaphoreCount   = 1,
-            .pWaitSemaphores      = &*presentCompleteSemaphore,
+            .pWaitSemaphores      = &*sync.imageAvailable,
             .pWaitDstStageMask    = &waitDestinationStageMask,
             .commandBufferCount   = 1,
-            .pCommandBuffers      = &*commandBuffer,
+            .pCommandBuffers      = &*sync.commandBuffer,
             .signalSemaphoreCount = 1,
             .pSignalSemaphores    = &*swapchain.getRenderFinished(*imageIndex)
         };
 
-        vkDevice.getQueue().submit(submitInfo, *drawFence);
+        vkDevice.getQueue().submit(submitInfo, *sync.drawFence);
              
         if(!swapchain.present(*imageIndex) || framebufferResized)
         {
             framebufferResized = false;
             recreate();
         }
+        frameSync.advance();
     }
 
     void wait()
@@ -159,39 +164,44 @@ private:
     SceneRenderer renderer;
 
     /// @brief In FrameSync
-    vk::raii::Fence     drawFence                = nullptr;
-    vk::raii::Semaphore presentCompleteSemaphore = nullptr;
+    // vk::raii::Fence drawFence = nullptr;
+    // vk::raii::Semaphore presentCompleteSemaphore = nullptr;
+    // vk::raii::CommandBuffer commandBuffer = nullptr;
 
-    vk::raii::CommandBuffer commandBuffer = nullptr;
-    vk::raii::Sampler      textureSampler     = nullptr;
-    bool framebufferResized = false;
-
+    /// @todo Move to GPU resource manager
+    vk::raii::Sampler textureSampler = nullptr;
+    
     Swapchain swapchain;
     DepthTarget depthTarget;
+    FrameSync frameSync;
 
-    void createSyncObjects()
-    {
-        presentCompleteSemaphore = vk::raii::Semaphore(vkDevice.getDevice(), vk::SemaphoreCreateInfo());
-        drawFence                = vk::raii::Fence(vkDevice.getDevice(), {.flags = vk::FenceCreateFlagBits::eSignaled});
-    }
-
-    void createCommandBuffer()
-    {
-        vk::CommandBufferAllocateInfo allocInfo{ 
-            .commandPool = vkDevice.getCommandPool(), 
-            .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1 
-        };
-        commandBuffer = std::move(vk::raii::CommandBuffers(vkDevice.getDevice(), allocInfo).front());
-    }
+    bool framebufferResized = false;
+    
+//     
+//     void createSyncObjects()
+//     {
+//         presentCompleteSemaphore = vk::raii::Semaphore(vkDevice.getDevice(), vk::SemaphoreCreateInfo());
+//         drawFence                = vk::raii::Fence(vkDevice.getDevice(), {.flags = vk::FenceCreateFlagBits::eSignaled});
+//     }
+// 
+//     void createCommandBuffer()
+//     {
+//         vk::CommandBufferAllocateInfo allocInfo{ 
+//             .commandPool = vkDevice.getCommandPool(), 
+//             .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1
+//         };
+//         commandBuffer = std::move(vk::raii::CommandBuffers(vkDevice.getDevice(), allocInfo).front());
+//     }
 
     void updateUniformBuffer()
     {
-        renderer.updateUniformBuffers();
+        renderer.updateUniformBuffers(frameSync.getCurrentIndex());
     }
 
     void recordCommandBuffer(uint32_t imageIndex)
     {
         vk::Extent2D swapChainExtent = swapchain.getExtent();
+        auto& commandBuffer = frameSync.getCurrent().commandBuffer;
         commandBuffer.begin({});
 
         // Transition the image layout for rendering
@@ -265,7 +275,7 @@ private:
         );
         commandBuffer.setScissor(0, vk::Rect2D{{0, 0}, swapChainExtent});
 
-        renderer.render(commandBuffer);
+        renderer.render(commandBuffer, frameSync.getCurrentIndex());
 
         // End rendering
         commandBuffer.endRendering();
