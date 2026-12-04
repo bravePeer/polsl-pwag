@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
 #include "component/component_camera.hpp"
-#include "component/component_mesh.hpp"
+#include "component/component_mesh_renderer.hpp"
 #include "component/component_transform.hpp"
 #include "component/scene.hpp"
 #include "component/entity.hpp"
@@ -33,7 +33,7 @@ public:
             }
 
             /// Nothing to render
-            if(!entity->getComponent<ComponentMesh>())
+            if(!entity->getComponent<ComponentMeshRenderer>())
             {
                 continue;
             }

@@ -22,38 +22,46 @@ inline ResourceMesh::ResourceMeshData createCube(float length, float width, floa
     const glm::vec3 cyan   {0.0f, 1.0f, 1.0f};
     const glm::vec3 magenta{1.0f, 0.0f, 1.0f};
 
+    // Every face lists its vertices as: bottom-left, bottom-right, top-right, top-left
+    // (as seen from outside), so each face gets the whole texture.
+    // Vulkan samples images with (0,0) in the top-left corner, hence v = 1 at the bottom.
+    const glm::vec2 bl{0.0f, 1.0f};
+    const glm::vec2 br{1.0f, 1.0f};
+    const glm::vec2 tr{1.0f, 0.0f};
+    const glm::vec2 tl{0.0f, 0.0f};
+
     return ResourceMesh::ResourceMeshData{
         .vertices = {
             // Front (+Z)
-            {{-x, -y,  z}, red},
-            {{ x, -y,  z}, red},
-            {{ x,  y,  z}, red},
-            {{-x,  y,  z}, red},
+            {{-x, -y,  z}, red, bl},
+            {{ x, -y,  z}, red, br},
+            {{ x,  y,  z}, red, tr},
+            {{-x,  y,  z}, red, tl},
             // Back (-Z)
-            {{ x, -y, -z}, green},
-            {{-x, -y, -z}, green},
-            {{-x,  y, -z}, green},
-            {{ x,  y, -z}, green},
+            {{ x, -y, -z}, green, bl},
+            {{-x, -y, -z}, green, br},
+            {{-x,  y, -z}, green, tr},
+            {{ x,  y, -z}, green, tl},
             // Left (-X)
-            {{-x, -y, -z}, blue},
-            {{-x, -y,  z}, blue},
-            {{-x,  y,  z}, blue},
-            {{-x,  y, -z}, blue},
+            {{-x, -y, -z}, blue, bl},
+            {{-x, -y,  z}, blue, br},
+            {{-x,  y,  z}, blue, tr},
+            {{-x,  y, -z}, blue, tl},
             // Right (+X)
-            {{ x, -y,  z}, yellow},
-            {{ x, -y, -z}, yellow},
-            {{ x,  y, -z}, yellow},
-            {{ x,  y,  z}, yellow},
+            {{ x, -y,  z}, yellow, bl},
+            {{ x, -y, -z}, yellow, br},
+            {{ x,  y, -z}, yellow, tr},
+            {{ x,  y,  z}, yellow, tl},
             // Top (+Y)
-            {{-x,  y,  z}, cyan},
-            {{ x,  y,  z}, cyan},
-            {{ x,  y, -z}, cyan},
-            {{-x,  y, -z}, cyan},
+            {{-x,  y,  z}, cyan, bl},
+            {{ x,  y,  z}, cyan, br},
+            {{ x,  y, -z}, cyan, tr},
+            {{-x,  y, -z}, cyan, tl},
             // Bottom (-Y)
-            {{-x, -y, -z}, magenta},
-            {{ x, -y, -z}, magenta},
-            {{ x, -y,  z}, magenta},
-            {{-x, -y,  z}, magenta},
+            {{-x, -y, -z}, magenta, bl},
+            {{ x, -y, -z}, magenta, br},
+            {{ x, -y,  z}, magenta, tr},
+            {{-x, -y,  z}, magenta, tl},
         },
         .indices = {
              0,  1,  2,   2,  3,  0, // front
@@ -88,6 +96,12 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
         return glm::vec3{radius * std::sin(a), py, radius * std::cos(a)};
     };
 
+    // Base UV: the circle inscribed in the texture, as seen from below (+Z at the top of the image).
+    auto baseUV = [&](uint32_t i) {
+        const float a = step * static_cast<float>(i % segments);
+        return glm::vec2{0.5f + 0.5f * std::sin(a), 0.5f - 0.5f * std::cos(a)};
+    };
+
     ResourceMesh::ResourceMeshData data;
     data.vertices.reserve(segments * 3 + 1 + segments);
     data.indices.reserve(segments * 3 * 2);
@@ -102,19 +116,25 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
             0.5f - 0.5f * std::cos(mid),
         };
 
+        // Side UV: texture wrapped around the cone once (u along the circumference,
+        // v = 1 at the base, v = 0 at the apex). Not using % so the last segment ends at u = 1.
+        const float u0   = static_cast<float>(i)     / static_cast<float>(segments);
+        const float u1   = static_cast<float>(i + 1) / static_cast<float>(segments);
+        const float uMid = (u0 + u1) * 0.5f;
+
         const auto first = static_cast<uint32_t>(data.vertices.size());
-        data.vertices.push_back({ringPoint(i,     -y), color});
-        data.vertices.push_back({ringPoint(i + 1, -y), color});
-        data.vertices.push_back({{0.0f, y, 0.0f},      color}); // apex
+        data.vertices.push_back({ringPoint(i,     -y), color, {u0,   1.0f}});
+        data.vertices.push_back({ringPoint(i + 1, -y), color, {u1,   1.0f}});
+        data.vertices.push_back({{0.0f, y, 0.0f},      color, {uMid, 0.0f}}); // apex
 
         data.indices.insert(data.indices.end(), {first, first + 1, first + 2});
     }
 
     // Base (-Y)
     const auto center = static_cast<uint32_t>(data.vertices.size());
-    data.vertices.push_back({{0.0f, -y, 0.0f}, baseColor});
+    data.vertices.push_back({{0.0f, -y, 0.0f}, baseColor, {0.5f, 0.5f}});
     for (uint32_t i = 0; i < segments; ++i)
-        data.vertices.push_back({ringPoint(i, -y), baseColor});
+        data.vertices.push_back({ringPoint(i, -y), baseColor, baseUV(i)});
 
     for (uint32_t i = 0; i < segments; ++i)
     {

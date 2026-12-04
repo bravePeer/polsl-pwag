@@ -3,7 +3,9 @@
 #include "event/event_listener.hpp"
 #include "event/event_dispatcher.hpp"
 #include "event/events/events_keyboard.hpp"
+#include "event/events/events_window.hpp"
 #include "input/input_enum.hpp"
+#include "engine/engine.hpp"
 
 class AppClose : public EventListener
 {
@@ -36,4 +38,34 @@ public:
     }
 private:
     bool& shouldExit;
+};
+
+class AppWindowResize : public EventListener
+{
+public:
+    explicit AppWindowResize(VulkanEngine& engine)
+    : engine(engine)
+    { 
+        EventBus::getEventBus().addListener(this);
+    }
+
+    ~AppWindowResize() override
+    {
+        EventBus::getEventBus().removeListener(this);
+    }
+
+    AppWindowResize(const AppWindowResize&) = delete;
+
+    AppWindowResize& operator=(const AppWindowResize&) = delete;
+
+    void onEvent(const Event& event) override
+    {
+        EventDispatcher dispatcher(event);
+        dispatcher.dispatch<EventWindowResize>([this](const EventWindowResize&){
+            engine.notifyWindowResized();
+        });
+    }
+
+private:
+    VulkanEngine& engine;
 };

@@ -1,36 +1,57 @@
 #include "app/app.hpp"
-#include "window/window_data_provider.hpp"
+#include "engine/engine.hpp"
+#include "resource/resource_models.hpp"
+#include "component/component_movement.hpp"
+#include "component/component_any.hpp"
+#include "component/component_mesh_renderer.hpp"
+#include "resource/resource_material.hpp"
+#include "resource/parser/parser_obj.hpp"
 
-void loadScene(ResourceManager& resourceManager, Scene& scene)
+void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& scene)
 {
-    resourceManager.load<ResourceMesh>("cube", 
+    auto planeMesh = resourceManager.load<ResourceMesh>("plane",
+        std::make_unique<ResourceMesh::ResourceMeshData>(
+            createCube(1000.f,1000.f,.001f)
+    )).get();
+    auto cubeMesh = resourceManager.load<ResourceMesh>("cube", 
         std::make_unique<ResourceMesh::ResourceMeshData>(
             createCube(.5f,.5f,.5f)
-    ));
-    auto cubeMesh = resourceManager.getResource<ResourceMesh>("cube");
-    resourceManager.load<ResourceMesh>("cone", 
+    )).get();
+    auto coneMesh = resourceManager.load<ResourceMesh>("cone", 
         std::make_unique<ResourceMesh::ResourceMeshData>(
             createCone(.3f, .4f)
-    ));
-    auto coneMesh = resourceManager.getResource<ResourceMesh>("cone");
-    resourceManager.loadToGpu();
+    )).get();
+
+    auto objMonkey = loadObj("../assets/models/monkey/out/monkey.obj", resourceManager, "obj_monkey").get();
+    auto objCube = loadObj("../assets/models/cube/out/cube.obj", resourceManager, "obj_cube").get();
+    auto objSimplePlane = loadObj("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane").get();
+
+    auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{0, 255, 0});
+    auto textureTexture = resourceManager.load<ResourceTexture>("texture", "../assets/textures/texture_raw.ppm");
+    
+    auto material = resourceManager.load<ResourceMaterial>("testMaterial", glm::vec4{1.f, 0.f, 0.f, 0.f}, textureTexture.get());
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>();
     camera.addComponent<ComponentTransform>();
     camera.addComponent<CompoenentMovement>();
 
+    auto& terrain = scene.createEntity();
+    terrain.addComponent<ComponentMeshRenderer>(planeMesh, material.get());
+    terrain.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, 0.f});
+    
+
     auto& mesh1 = scene.createEntity();
-    mesh1.addComponent<ComponentMesh>()->setMesh(cubeMesh);
+    mesh1.addComponent<ComponentMeshRenderer>(objSimplePlane, material.get());
     mesh1.addComponent<ComponentTransform>()->setPosition({0.f, -0.5f, -5.5f});
-    mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
-        auto transform = comp->getOwner()->getComponent<ComponentTransform>();
-        const float angle = 3.141f * deltaTime / 2;
-        transform->rotate(angle, glm::vec3(0.f, 1.f, 1.f));
-    });
+    // mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
+    //     auto transform = comp->getOwner()->getComponent<ComponentTransform>();
+    //     const float angle = 3.141f * deltaTime / 2;
+    //     transform->rotate(angle, glm::vec3(0.f, 1.f, 1.f));
+    // });
 
     auto& mesh2 = scene.createEntity();
-    mesh2.addComponent<ComponentMesh>()->setMesh(cubeMesh);
+    mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, material.get());
     mesh2.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, -10.5f});
     mesh2.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -39,7 +60,7 @@ void loadScene(ResourceManager& resourceManager, Scene& scene)
     });
 
     auto& mesh3 = scene.createEntity();
-    mesh3.addComponent<ComponentMesh>()->setMesh(coneMesh);
+    mesh3.addComponent<ComponentMeshRenderer>(coneMesh, material.get());
     mesh3.addComponent<ComponentTransform>()->setPosition({-.4f, 0.f, -10.5f});
     mesh3.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -50,17 +71,16 @@ void loadScene(ResourceManager& resourceManager, Scene& scene)
 
 void App::init()
 {
-    loadScene(resourceManager, scene);
+    loadScene(vkEngine, resourceManager, scene);
 
-    buffCreator.addToGenerate(scene.getEntities());
-    buffCreator.createBuffers();
-    buffCreator.createDescriptorSet();
-    buffCreator.bindUboOffsets();
-    vkEngine.init();
-    vkEngine.setRenderer(&renderer);
+    auto ref = resourceManager.getResourcesByType<ResourceMesh>();
+    vkEngine.loadMeshes(ref);
+    auto textures = resourceManager.getResourcesByType<ResourceTexture>();
+    vkEngine.loadTextures(textures);
+    auto materialsRef = resourceManager.getResourcesByType<ResourceMaterial>();
+    vkEngine.loadMaterials(materialsRef);
     
-    renderer.setBuffCreator(&buffCreator);
-    renderer.setResourceManager(&resourceManager);
+    vkEngine.initBuffers(scene.getEntities());
 
     scene.initialize();
 }

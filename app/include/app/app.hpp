@@ -1,63 +1,33 @@
 #pragma once
-#include <iostream>
-#include <stdexcept>
-#include <chrono>
-#include <memory>
-
-#include "app/app_config.hpp"
 #include "window/window.hpp"
 #include "engine/engine.hpp"
-#include "engine/buffer_creator.hpp"
 
 #include "component/entity.hpp"
-#include "component/component_spamer.hpp"
-#include "component/component_transform.hpp"
 #include "component/component_camera.hpp"
-#include "component/component_utils.hpp"
-#include "component/component_mesh.hpp"
-#include "component/component_any.hpp"
-
-#include "resource/resource_manager.hpp"
-#include "resource/resource_mesh.hpp"
-#include "resource/resource_models.hpp"
-
 #include "component/scene.hpp"
 
-#include "window/window_data_provider.hpp"
-#include "component/component_movement.hpp"
-
+#include "resource/resource_manager.hpp"
 #include "app/app_event_listener.hpp"
+#include "engine/culling.hpp"
 
 class App
 {
 public:
     App(int width, int height, const char* title)
     : window(width, height, title, input),
-    //   windowProvider,
       vkEngine(windowProvider),
-      resourceManager(vkEngine.getContext()),
-      buffCreator(vkEngine.getContext()),
-      renderer(vkEngine.getContext()),
+      appWindowResize(vkEngine),
       appClose(shouldExit)
     {
-        vkEngine.setBufferCreator(&buffCreator);
-
-        windowDataProvider = {
-            .engine = &vkEngine,
-            .input = &input
-        };
-
-        window.setDataProvider(windowDataProvider);
         window.initWindowCallbacks();
 
-        vkEngine.setResourceManager(&resourceManager);
     }
     
     App(const App&) = delete;
 
     ~App() noexcept
     { 
-        vkEngine.getContext().device.waitIdle();
+        // vkEngine.getContext().device.waitIdle();
     }
 
     void init();
@@ -100,27 +70,19 @@ private:
     WindowProvider windowProvider={
         .instanceExtensions = window.getRequiredInstanceExtensions(),
         .getFramebufferSize = [this](){
-          int w;
-          int h;
-          glfwGetFramebufferSize(window.getWindow(), &w, &h);
-          return std::pair{w, h};
+            return window.getFrameBufferSize();
       },
       .createSurface = [this](VkInstance instance){
-          VkSurfaceKHR s;
-          if (glfwCreateWindowSurface(instance, window.getWindow(), nullptr, &s) != VK_SUCCESS)
-              throw std::runtime_error("surface");
-          return s;
+        return window.createSurface(instance);
       }
     };
     VulkanEngine vkEngine;
+    AppWindowResize appWindowResize;
+
     ResourceManager resourceManager;
     SceneCulling culling;
-    BufferCreator buffCreator;
-    Renderer renderer;
 
     Scene scene;
-
-    WindowDataProvider windowDataProvider;
 
     AppClose appClose;
 
@@ -148,15 +110,15 @@ private:
         const float deltaTime = deltaTimeDuration.count();
         scene.update(deltaTime);
         
-        auto camera = scene.getEntityByName("main_camera")->getComponent<ComponentCamera>();
+        auto camera = scene.getEntityByName("main_camera");
 
-        buffCreator.set(camera->getViewMatrix(), camera->getProjectionMatrix());
+        vkEngine.updateCamera(camera);
     }
 
     void render()
     {
         std::vector<Entity*> visibleEntities = culling.getVisibleEntities(scene);
-        renderer.addEntities(visibleEntities);
+        vkEngine.addEntitiesToDraw(visibleEntities);
         vkEngine.drawFrame();
     }
 
