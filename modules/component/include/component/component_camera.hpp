@@ -9,13 +9,19 @@
 class ComponentCamera : public Component
 {
 public:
-    void setPerspective(float newFov, float newaspectRatio, float newnearPlane, float newfarPlane)
+    void setPerspective(float newFov, float newAspectRatio, float newnearPlane, float newfarPlane)
     {
         fov = newFov;
-        aspectRatio = newaspectRatio;
+        aspectRatio = newAspectRatio;
         nearPlane = newnearPlane;
         farPlane = newfarPlane;
 
+        projectionDirty = true;
+    }
+
+    void setAspectRatio(float newAspectRatio)
+    {
+        aspectRatio = newAspectRatio;
         projectionDirty = true;
     }
 

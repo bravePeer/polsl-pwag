@@ -10,7 +10,7 @@
 class Entity
 {
 public:
-    explicit Entity(std::string name = "")
+    explicit Entity(const std::string name = "")
     : name(name)
     { }
 

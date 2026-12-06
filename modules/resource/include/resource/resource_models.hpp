@@ -145,3 +145,69 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
 
     return data;
 }
+
+// UV sphere centered at (0,0,0).
+// stacks -> rings from the top pole (+Y) to the bottom pole (-Y) (min 2),
+// slices -> segments around the Y axis (min 3).
+// The seam column is duplicated (slices + 1 vertices per ring) so u can go from 0 to 1
+// without the texture wrapping back across the last segment.
+// Vertex color is derived from the normal (smooth look, handy for debugging).
+// Triangles are counter-clockwise when viewed from outside.
+inline ResourceMesh::ResourceMeshData createSphere(float radius, uint32_t slices = 32, uint32_t stacks = 16)
+{
+    if (slices < 3)
+        slices = 3;
+    if (stacks < 2)
+        stacks = 2;
+
+    const float pi = std::numbers::pi_v<float>;
+
+    ResourceMesh::ResourceMeshData data;
+    data.vertices.reserve((stacks + 1) * (slices + 1));
+    data.indices.reserve(stacks * slices * 6);
+
+    for (uint32_t i = 0; i <= stacks; ++i)
+    {
+        // v = 0 at the top pole, v = 1 at the bottom (Vulkan: (0,0) is the top-left of the image).
+        const float v   = static_cast<float>(i) / static_cast<float>(stacks);
+        const float phi = v * pi; // polar angle measured from +Y
+
+        for (uint32_t j = 0; j <= slices; ++j)
+        {
+            // Same convention as the cone: angle 0 -> +Z, increasing angle -> towards +X.
+            const float u = static_cast<float>(j) / static_cast<float>(slices);
+            const float a = u * 2.0f * pi;
+
+            const glm::vec3 normal{
+                std::sin(phi) * std::sin(a),
+                std::cos(phi),
+                std::sin(phi) * std::cos(a),
+            };
+            const glm::vec3 color = 0.5f + 0.5f * normal;
+
+            data.vertices.push_back({radius * normal, color, {u, v}});
+        }
+    }
+
+    auto index = [&](uint32_t i, uint32_t j) { return i * (slices + 1) + j; };
+
+    for (uint32_t i = 0; i < stacks; ++i)
+    {
+        for (uint32_t j = 0; j < slices; ++j)
+        {
+            const uint32_t tl = index(i,     j);
+            const uint32_t tr = index(i,     j + 1);
+            const uint32_t bl = index(i + 1, j);
+            const uint32_t br = index(i + 1, j + 1);
+
+            // In the last ring bl and br are both the bottom pole -> that triangle would be degenerate.
+            if (i != stacks - 1)
+                data.indices.insert(data.indices.end(), {bl, br, tr});
+            // In the first ring tl and tr are both the top pole -> that triangle would be degenerate.
+            if (i != 0)
+                data.indices.insert(data.indices.end(), {tr, tl, bl});
+        }
+    }
+
+    return data;
+}

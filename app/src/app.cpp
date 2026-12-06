@@ -6,8 +6,11 @@
 #include "component/component_mesh_renderer.hpp"
 #include "resource/resource_material.hpp"
 #include "resource/parser/parser_obj.hpp"
+#include "physics/physics_engine.hpp"
+#include "physics/physics_rigidbody.hpp"
+#include "app/app_config.hpp"
 
-void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& scene)
+void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& physics)
 {
     auto planeMesh = resourceManager.load<ResourceMesh>("plane",
         std::make_unique<ResourceMesh::ResourceMeshData>(
@@ -21,10 +24,14 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
         std::make_unique<ResourceMesh::ResourceMeshData>(
             createCone(.3f, .4f)
     )).get();
+    auto sphereMeshR1 = resourceManager.load<ResourceMesh>("sphere", 
+        std::make_unique<ResourceMesh::ResourceMeshData>(
+            createSphere(1.f)
+    )).get();
 
     auto objMonkey = loadObj("../assets/models/monkey/out/monkey.obj", resourceManager, "obj_monkey").get();
     auto objCube = loadObj("../assets/models/cube/out/cube.obj", resourceManager, "obj_cube").get();
-    auto objSimplePlane = loadObj("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane").get();
+    auto objSimpleAirplane = loadObj("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane").get();
 
     auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{0, 255, 0});
     auto textureTexture = resourceManager.load<ResourceTexture>("texture", "../assets/textures/texture_raw.ppm");
@@ -32,18 +39,36 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
     auto material = resourceManager.load<ResourceMaterial>("testMaterial", glm::vec4{1.f, 0.f, 0.f, 0.f}, textureTexture.get());
 
     auto& camera = scene.createEntity("main_camera");
-    camera.addComponent<ComponentCamera>();
+    camera.addComponent<ComponentCamera>()->setAspectRatio(static_cast<float>(kWidth) / static_cast<float>(kHeight));
     camera.addComponent<ComponentTransform>();
     camera.addComponent<CompoenentMovement>();
 
-    auto& terrain = scene.createEntity();
+    auto& terrain = scene.createEntity("terrain");
     terrain.addComponent<ComponentMeshRenderer>(planeMesh, material.get());
-    terrain.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, 0.f});
+    terrain.addComponent<ComponentTransform>()->setPosition({0.f, -2.f, 0.f});
+    terrain.addComponent<ComponentCollider>(CollisionShapePlane{.normal = glm::vec3{0.f, 1.f, 0.f}});
+    physics.addEntity(terrain);
     
 
-    auto& mesh1 = scene.createEntity();
-    mesh1.addComponent<ComponentMeshRenderer>(objSimplePlane, material.get());
-    mesh1.addComponent<ComponentTransform>()->setPosition({0.f, -0.5f, -5.5f});
+    auto& sphere = scene.createEntity("sphere");
+    sphere.addComponent<ComponentMeshRenderer>(sphereMeshR1, material.get());
+    sphere.addComponent<ComponentTransform>()->setPosition({0.f, 10.5f, -5.5f});
+    sphere.addComponent<ComponentRigidbody>(1 / 100.f, true);
+    sphere.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
+    physics.addEntity(sphere);
+
+    auto& sphere2 = scene.createEntity("sphere2");
+    sphere2.addComponent<ComponentMeshRenderer>(sphereMeshR1, material.get());
+    sphere2.addComponent<ComponentTransform>()->setPosition({0.f, 15.5f, -5.f});
+    sphere2.addComponent<ComponentRigidbody>(1 / 1000.f, true);
+    sphere2.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
+    physics.addEntity(sphere2);
+    // auto& mesh1 = scene.createEntity();
+    // // mesh1.addComponent<ComponentMeshRenderer>(objSimpleAirplane, material.get());
+    // mesh1.addComponent<ComponentTransform>()->setPosition({0.f, 10.5f, -5.5f});
+    // mesh1.addComponent<ComponentRigidbody>(1 / 100.f, true);
+    // mesh1.addComponent<ComponentCollider>(CollisionShapeSphere{.center = glm::vec3{0.f}, .radius = 5.f});
+    // physics.addEntity(mesh1);
     // mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
     //     auto transform = comp->getOwner()->getComponent<ComponentTransform>();
     //     const float angle = 3.141f * deltaTime / 2;
@@ -71,7 +96,7 @@ void loadScene(VulkanEngine& vkEngine, ResourceManager& resourceManager, Scene& 
 
 void App::init()
 {
-    loadScene(vkEngine, resourceManager, scene);
+    loadScene(resourceManager, scene, physics);
 
     auto ref = resourceManager.getResourcesByType<ResourceMesh>();
     vkEngine.loadMeshes(ref);
