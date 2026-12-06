@@ -11,4 +11,5 @@ target_link_libraries(${PROJECT_NAME}
     PRIVATE AppResource 
     PRIVATE AppWindow 
     PRIVATE AppInput
+    PRIVATE AppLogger
 )
