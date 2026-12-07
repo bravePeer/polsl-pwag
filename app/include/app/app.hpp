@@ -9,6 +9,7 @@
 #include "resource/resource_manager.hpp"
 #include "app/app_event_listener.hpp"
 #include "engine/culling.hpp"
+#include "physics/physics_engine.hpp"
 
 class App
 {
@@ -25,10 +26,7 @@ public:
     
     App(const App&) = delete;
 
-    ~App() noexcept
-    { 
-        // vkEngine.getContext().device.waitIdle();
-    }
+    ~App() = default;
 
     void init();
 
@@ -49,9 +47,13 @@ public:
             window.pollEvents();
 
             // Updates
-            fixedUpdate();
+            while(fixedFrameAccumulator >= fixedFrameDeltaTime)
+            {
+                fixedUpdate(fixedFrameDeltaTime);
+                fixedFrameAccumulator -= fixedFrameDeltaTime;
+            }
 
-            update();
+            update(deltaTimeDuration.count());
 
             render();
         }
@@ -63,7 +65,7 @@ public:
     }
 
 private:
-    bool shouldExit = false;
+
 
     Input input;
     Window window;
@@ -85,14 +87,26 @@ private:
     Scene scene;
 
     AppClose appClose;
+    bool shouldExit = false;
 
+    PhysicsEngine physics;
+
+    std::chrono::time_point<std::chrono::steady_clock> fixedLastTime;
     std::chrono::time_point<std::chrono::steady_clock> frameLastTime;
     std::chrono::duration<float> deltaTimeDuration;
+    const float fixedFrameDeltaTime = 1.f / 50.f; // 50 Hz
+    float fixedFrameAccumulator = 0.f;
+    const float frameMaxTime = 0.25f;
+
     void updateTime()
     {
         auto now = std::chrono::steady_clock::now();
         deltaTimeDuration = std::chrono::duration<float>(now - frameLastTime);
         frameLastTime = now;
+
+        /// Fixed update
+        float frameTime = std::min(deltaTimeDuration.count(), frameMaxTime);
+        fixedFrameAccumulator += frameTime;
     }
 
     float getFps() const
@@ -100,14 +114,13 @@ private:
         return 1.f / deltaTimeDuration.count();
     }
 
-    void fixedUpdate()
+    void fixedUpdate(const float deltaTime)
     {
-        /// @todo Add fixed update
+        physics.step(deltaTime);
     }
 
-    void update()
+    void update(const float deltaTime)
     {
-        const float deltaTime = deltaTimeDuration.count();
         scene.update(deltaTime);
         
         auto camera = scene.getEntityByName("main_camera");

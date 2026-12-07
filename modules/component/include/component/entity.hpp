@@ -10,7 +10,7 @@
 class Entity
 {
 public:
-    explicit Entity(std::string name = "")
+    explicit Entity(const std::string name = "")
     : name(name)
     { }
 
@@ -94,6 +94,19 @@ public:
         for(auto& component : components)
         {
             component->update(deltaTime);
+        }
+    }
+
+    void fixedUpdate(float deltaTime)
+    {
+        if(!active)
+        {
+            return;
+        }
+
+        for(auto& component : components)
+        {
+            component->fixedUpdate(deltaTime);
         }
     }
 

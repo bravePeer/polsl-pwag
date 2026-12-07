@@ -9,6 +9,11 @@ enum class InputButtonId : unsigned int
     D,
     Esc,
 
+    Up,
+    Left,
+    Right,
+    Down,
+
     // Mouse
     MouseLeft,
     MouseRight,
