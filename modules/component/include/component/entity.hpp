@@ -97,6 +97,19 @@ public:
         }
     }
 
+    void fixedUpdate(float deltaTime)
+    {
+        if(!active)
+        {
+            return;
+        }
+
+        for(auto& component : components)
+        {
+            component->fixedUpdate(deltaTime);
+        }
+    }
+
     void render()
     {
         if(!active)

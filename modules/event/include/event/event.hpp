@@ -26,6 +26,10 @@ enum class EventType
     MousePos,
     KeyPress,
     KeyRelease,
+
+    Collision,
+    CollisionEnter,
+    CollisionExit,
 };
 
 class Event

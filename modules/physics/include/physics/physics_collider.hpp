@@ -1,6 +1,4 @@
 #pragma once
-#include <variant>
-#include <glm/glm.hpp>
 #include "component/component.hpp"
 #include "physics/physics_collision_shapes.hpp"
 
@@ -16,9 +14,14 @@ public:
         return shape;
     }
 
-    void setTrigger(bool trigger)
+    void setIsTrigger(bool trigger)
     {
         isTrigger = trigger;
+    }
+
+    bool getIsTrigger() const
+    {
+        return isTrigger;
     }
 
     void setRestitution(float newRestitution)
@@ -31,10 +34,21 @@ public:
         return restitution;
     }
 
+    void setFriction(float newFriction)
+    {
+        friction = newFriction;
+    }
+
+    float getFriction() const
+    {
+        return friction;
+    }
+
 private:
     CollisionShape shape;
 
     bool isTrigger = false;
     float restitution = 0.5f;
+    float friction = 0.3f;
 
 };

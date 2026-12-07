@@ -49,6 +49,14 @@ public:
         }
     }
 
+    void fixedUpdate(float deltaTime) const
+    {
+        for(const auto& entity : entities)
+        {
+            entity->fixedUpdate(deltaTime);
+        }
+    }
+
     void render() const
     {
         for(const auto& entity : entities)

@@ -10,6 +10,11 @@
 #include "logger/logger_log_module.hpp"
 #include <format>
 #include <glm/gtx/string_cast.hpp>
+#include <ranges>
+#include "event/event_bus.hpp"
+#include "physics/physics_collision_events.hpp"
+#include <algorithm>
+#include <cmath>
 
 inline constexpr LogModule logPhysicsEngine{"PhysicsEngine"};
 
@@ -31,6 +36,7 @@ public:
         auto rigidbody = entity.getComponent<ComponentRigidbody>();
 
         PhysicsObject object{
+            .entity = &entity,
             .transform = transform,
             .collider = collider,
             .rigidbody = rigidbody
@@ -71,6 +77,10 @@ public:
                 break;
             }
         }
+
+        std::erase_if(lastCollidingObjects, [&entity](const CollidingObjects& c){
+            return c.entityA == &entity || c.entityB == &entity;
+        });
     }
 
     void step(float deltaTime)
@@ -78,13 +88,17 @@ public:
         // 1. Solve rigidbody
         solveRigidbody(deltaTime);
         // 2. Solve collisions
-        solveCollisions(deltaTime);
-        // 3. Resolve
+        solveCollisions();
+        // 3. Notify collisions
+        notifyCollisions();
     }
 
 private:
+    EventBus& eventBus = EventBus::getEventBus();
     std::vector<PhysicsObject> entitiesCollider;
     std::vector<PhysicsObject> entitiesRigidbody;
+    std::vector<CollidingObjects> lastCollidingObjects;
+    std::vector<CollidingObjects> actualCollidingObjects;
 
     void solveRigidbody(float deltaTime)
     {
@@ -92,33 +106,21 @@ private:
         for(auto& entity : entitiesRigidbody)
         {
             auto* rigidbody = entity.rigidbody;
-            if(rigidbody->getInverseMass() == 0)
+            if(rigidbody->isStatic())
             {
+                entity.rigidbody->resetForce();
                 continue;
             }
 
-            glm::vec3 acceleration = rigidbody->getAcceleration();
-            if(rigidbody->isUseGravity())
-            {
-                acceleration += kGravityVecConst;
-            } 
-
-            rigidbody->addVelocity(acceleration * deltaTime);
+            rigidbody->integrateVelocity(kGravityVecConst, deltaTime);
+            
             glm::vec3 distance = rigidbody->getVelocity() * deltaTime;
             
-            logPhysicsEngine.verbose(std::format("invMass: {}, force: {}, acceleration: {}, velocity {}, distance: {}, ",
-                rigidbody->getInverseMass(),
-                glm::to_string(rigidbody->getForce()),
-                glm::to_string(acceleration),
-                glm::to_string(rigidbody->getVelocity()),
-                glm::to_string(distance))
-            );
             entity.transform->move(distance);
-            entity.rigidbody->resetForce();
         }
     }
 
-    void solveCollisions(float deltaTime)
+    void solveCollisions()
     {
         for(auto& objA : entitiesCollider)
         {
@@ -132,23 +134,30 @@ private:
                 auto result = CollisionSolver::collide(objA, objB);
                 if(result.hit)
                 {
-                    resolve(objA, objB, result);
-                    // objA.transform->move(result.normal * result.penetration);
+                    resolveCollision(objA, objB, result);
+                    actualCollidingObjects.push_back(CollidingObjects{
+                        .entityA = objA.entity,
+                        .entityB = objB.entity,
+                        .normal = result.normal
+                    });
                 }
-
             }
         }
     }
 
-    void resolve(PhysicsObject& objA, PhysicsObject& objB, const CollideResult& collide)
+    void resolveCollision(PhysicsObject& objA, PhysicsObject& objB, const CollideResult& collide) const
     {
+        if(objA.collider->getIsTrigger() || objB.collider->getIsTrigger())
+        {
+            return;
+        }
+
         float invMassA = objA.rigidbody ? objA.rigidbody->getInverseMass() : 0.f;
         float invMassB = objB.rigidbody ? objB.rigidbody->getInverseMass() : 0.f;
         float invMass = invMassA + invMassB;
         if(invMass == 0.f)
         {
             return;
-            // continue;
         }
 
         glm::vec3 correction = collide.normal * (collide.penetration / invMass);
@@ -157,24 +166,72 @@ private:
 
         glm::vec3 velocityA = objA.rigidbody ? objA.rigidbody->getVelocity() : glm::vec3{0.f};
         glm::vec3 velocityB = objB.rigidbody ? objB.rigidbody->getVelocity() : glm::vec3{0.f};
-        float velocityRel = glm::dot(velocityB - velocityA, collide.normal);
-        if(velocityRel < 0.f)
+        glm::vec3 relativeVelocity = velocityB - velocityA;
+        float normalVelocity = glm::dot(relativeVelocity, collide.normal);
+        if(normalVelocity < 0.f)
         {
             float restitution = std::max(objA.collider->getRestitution(), objB.collider->getRestitution());
-            if(velocityRel > -0.5f)
+            if(normalVelocity > -0.5f)
             {
                 restitution = 0.f;
             }
 
-            float j = -(1.f + restitution) * velocityRel / invMass;
+            // Normal impulse (in Physics normalImpulse -> j)
+            float normalImpulse = -(1.f + restitution) * normalVelocity / invMass;
+            glm::vec3 impulse = normalImpulse * collide.normal;
+
+            // Friction impulse (in Physics frictionImpulse -> jt)
+            glm::vec3 tangentVelocity = relativeVelocity - normalVelocity * collide.normal;
+            float tangentSpeed = glm::length(tangentVelocity);
+            if(tangentSpeed > 0.0001f)
+            {
+                float friction = std::sqrt(objA.collider->getFriction() * objB.collider->getFriction());
+                float frictionImpulse = std::min(tangentSpeed / invMass, friction * normalImpulse);
+                impulse -= frictionImpulse * (tangentVelocity / tangentSpeed);
+            }
+
             if(objA.rigidbody)
             {
-                objA.rigidbody->setVelocity(velocityA - j * invMassA * collide.normal);
+                objA.rigidbody->applyImpulse(-impulse);
             }
             if(objB.rigidbody)
             {
-                objB.rigidbody->setVelocity(velocityB + j * invMassB * collide.normal);
+                objB.rigidbody->applyImpulse(impulse);
             }
+        }
+    }
+
+    static bool pairLess(const CollidingObjects& a, const CollidingObjects& b)
+    {
+        std::less<Entity*> less;
+        if(a.entityA != b.entityA)
+        {
+            return less(a.entityA, b.entityA);
+        }
+        return less(a.entityB, b.entityB);
+    }
+
+    void notifyCollisions()
+    {
+        std::vector<CollidingObjects> toExit;
+        std::vector<CollidingObjects> toEnter;
+
+        std::ranges::sort(actualCollidingObjects, pairLess);
+        std::ranges::set_difference(actualCollidingObjects, lastCollidingObjects, std::back_inserter(toEnter), pairLess);
+        std::ranges::set_difference(lastCollidingObjects, actualCollidingObjects, std::back_inserter(toExit), pairLess);
+        std::swap(actualCollidingObjects, lastCollidingObjects);
+        actualCollidingObjects.clear();
+
+        for(auto& c : toEnter)
+        {
+            logPhysicsEngine.info(std::format("Enter collision '{}' '{}'", c.entityA->getName(), c.entityB->getName()));
+            eventBus.publishEvent(EventCollisionEnter(c.entityA, c.entityB, c.normal));
+        }
+
+        for(auto& c : toExit)
+        {
+            logPhysicsEngine.info(std::format("Exit collision '{}' '{}'", c.entityA->getName(), c.entityB->getName()));
+            eventBus.publishEvent(EventCollisionExit(c.entityA, c.entityB, c.normal));
         }
     }
 };

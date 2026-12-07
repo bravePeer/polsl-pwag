@@ -27,7 +27,10 @@ public:
     
     void initialize();
 
-    virtual void update(float deltaTime) 
+    virtual void update(float) 
+    { }
+
+    virtual void fixedUpdate(float)
     { }
 
     virtual void render()
