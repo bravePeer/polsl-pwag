@@ -111,12 +111,17 @@ private:
                 entity.rigidbody->resetForce();
                 continue;
             }
-
             rigidbody->integrateVelocity(kGravityVecConst, deltaTime);
-            
             glm::vec3 distance = rigidbody->getVelocity() * deltaTime;
-            
             entity.transform->move(distance);
+
+            rigidbody->integrateAngularVelocity(deltaTime);
+            const glm::vec3 angularVelocity = rigidbody->getAngularVelocity();
+            const float angularSpeed = glm::length(angularVelocity);
+            if(angularSpeed > 0.0001f)
+            {
+                entity.transform->rotateLocal(angularSpeed * deltaTime, angularVelocity / angularSpeed);
+            }
         }
     }
 
