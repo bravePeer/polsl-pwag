@@ -1,0 +1,12 @@
+build
+.vscode
+.claude
+
+**/**.ignore_me**
+
+**/**.spv
+
+**.ignore_git**
+
+**.blend1
+**/.reviews
