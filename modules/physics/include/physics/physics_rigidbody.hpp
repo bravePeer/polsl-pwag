@@ -1,7 +1,6 @@
 #pragma once
 #include "component/component.hpp"
 #include <glm/glm.hpp>
-#include <cmath>
 
 class ComponentRigidbody : public Component
 {
@@ -20,9 +19,9 @@ public:
         return forceAccumulator;
     }
 
-    void setInverseMass(float newMass)
+    void setInverseMass(float newInverseMass)
     {
-        inverseMass = newMass;
+        inverseMass = newInverseMass;
     }
 
     bool isUseGravity() const
@@ -33,11 +32,6 @@ public:
     void addForce(glm::vec3 force)
     {
         forceAccumulator += force;
-    }
-
-    void resetForce()
-    {
-        forceAccumulator = glm::vec3{0.0f};
     }
 
     void setVelocity(glm::vec3 vel)
@@ -75,26 +69,31 @@ public:
         return inverseMass == 0.f;
     }
 
-    void integrateVelocity(glm::vec3 gravity, float deltaTime)
+    void addAngularAcceleration(glm::vec3 acceleration)
     {
-        glm::vec3 acceleration = forceAccumulator * inverseMass;
-        if(useGravity)
-        {
-            acceleration += gravity;
-        }
-
-        velocity += acceleration * deltaTime;
-
-        velocity *= std::exp(-damping * deltaTime);
-        resetForce();
+        angularAccumulator += acceleration;
     }
+
+    glm::vec3 getAngularVelocity() const
+    {
+        return angularVelocity;
+    }
+    
+    void resetAccumulators();
+
+    void integrateVelocity(glm::vec3 gravity, float deltaTime);
+
+    void integrateAngularVelocity(float deltaTime);
 
 private:
     float inverseMass = 1 / 100.f; // 1 / kg
     glm::vec3 velocity{0.f};
+    glm::vec3 angularVelocity{0.f};
 
     glm::vec3 forceAccumulator{0.f};
+    glm::vec3 angularAccumulator{0.f};
 
     bool useGravity = false;
     float damping = 0.05f;
+    float angularDamping = 2.f;
 };

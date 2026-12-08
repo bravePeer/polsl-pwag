@@ -9,7 +9,7 @@ public:
     : shape(shape)
     { }
 
-    CollisionShape& getShape()
+    const CollisionShape& getShape() const
     {
         return shape;
     }
@@ -29,7 +29,7 @@ public:
         restitution = newRestitution;
     }
 
-    float getRestitution()
+    float getRestitution() const
     {
         return restitution;
     }
@@ -46,9 +46,7 @@ public:
 
 private:
     CollisionShape shape;
-
     bool isTrigger = false;
     float restitution = 0.5f;
     float friction = 0.3f;
-
 };

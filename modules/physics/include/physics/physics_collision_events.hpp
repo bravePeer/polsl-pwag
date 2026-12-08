@@ -38,7 +38,6 @@ public:
     EventCollisionEnter(Entity* entityA, Entity* entityB, glm::vec3 normal)
     : EventCollision(entityA, entityB, normal)
     { }
-
 };
 
 class EventCollisionExit : public EventCollision<EventCollisionExit, EventType::CollisionExit>
