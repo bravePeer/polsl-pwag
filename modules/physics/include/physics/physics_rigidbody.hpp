@@ -1,7 +1,6 @@
 #pragma once
 #include "component/component.hpp"
 #include <glm/glm.hpp>
-#include <cmath>
 
 class ComponentRigidbody : public Component
 {
@@ -20,9 +19,9 @@ public:
         return forceAccumulator;
     }
 
-    void setInverseMass(float newMass)
+    void setInverseMass(float newInverseMass)
     {
-        inverseMass = newMass;
+        inverseMass = newInverseMass;
     }
 
     bool isUseGravity() const
@@ -33,11 +32,6 @@ public:
     void addForce(glm::vec3 force)
     {
         forceAccumulator += force;
-    }
-
-    void resetForce()
-    {
-        forceAccumulator = glm::vec3{0.0f};
     }
 
     void setVelocity(glm::vec3 vel)
@@ -84,26 +78,12 @@ public:
     {
         return angularVelocity;
     }
+    
+    void resetAccumulators();
 
-    void integrateVelocity(glm::vec3 gravity, float deltaTime)
-    {
-        glm::vec3 acceleration = forceAccumulator * inverseMass;
-        if(useGravity)
-        {
-            acceleration += gravity;
-        }
+    void integrateVelocity(glm::vec3 gravity, float deltaTime);
 
-        velocity += acceleration * deltaTime;
-        velocity *= std::exp(-damping * deltaTime);
-        resetForce();
-    }
-
-    void integrateAngularVelocity(float deltaTime)
-    {
-        angularVelocity += angularAccumulator * deltaTime;
-        angularVelocity *= std::exp(-angularDamping * deltaTime);
-        angularAccumulator = glm::vec3{0.f};
-    }
+    void integrateAngularVelocity(float deltaTime);
 
 private:
     float inverseMass = 1 / 100.f; // 1 / kg
