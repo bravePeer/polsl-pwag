@@ -50,7 +50,7 @@ public:
 
         if(it != componentsMap.end())
         {
-            Component* ptr = it->second;
+            const Component* ptr = it->second;
             componentsMap.erase(it->first);
 
             for(auto compIt = components.begin(); compIt != components.end(); ++compIt)
@@ -84,40 +84,40 @@ public:
         return componentsMap;
     }
 
-    void update(float deltaTime)
+    void update(float deltaTime) const
     {
         if(!active)
         {
             return;
         }
 
-        for(auto& component : components)
+        for(const auto& component : components)
         {
             component->update(deltaTime);
         }
     }
 
-    void fixedUpdate(float deltaTime)
+    void fixedUpdate(float deltaTime) const
     {
         if(!active)
         {
             return;
         }
 
-        for(auto& component : components)
+        for(const auto& component : components)
         {
             component->fixedUpdate(deltaTime);
         }
     }
 
-    void render()
+    void render() const
     {
         if(!active)
         {
             return;
         }
 
-        for(auto& component : components)
+        for(const auto& component : components)
         {
             component->render();
         }

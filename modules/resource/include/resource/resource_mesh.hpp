@@ -6,10 +6,18 @@
 class ResourceMesh : public Resource
 {
 public:
+    struct SubMesh
+    {
+        uint32_t indexOffset = 0;
+        uint32_t indicesCount = 0;
+        uint32_t materialSlot = 0;
+    };
+
     struct ResourceMeshData
     {
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
+        std::vector<SubMesh> subMeshes;
 
         uint64_t getVerticesSize() const
         {
@@ -39,7 +47,16 @@ public:
 
     explicit ResourceMesh(const std::string& nameId, std::unique_ptr<ResourceMeshData> meshData)
     : Resource(nameId), meshData(std::move(meshData))
-    { }
+    { 
+        if(this->meshData && this->meshData->subMeshes.empty())
+        {
+            this->meshData->subMeshes.push_back(SubMesh{
+                .indexOffset = 0,
+                .indicesCount = static_cast<uint32_t>(this->meshData->indices.size()),
+                .materialSlot = 0
+            });
+        }
+    }
 
     ~ResourceMesh() override
     {

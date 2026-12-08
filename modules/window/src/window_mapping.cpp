@@ -14,8 +14,24 @@ std::optional<InputButtonId> glfwKeyToButtonId(int glfwKey)
         return S;
     case GLFW_KEY_D: 
         return D;
+    case GLFW_KEY_E: 
+        return E;
+    case GLFW_KEY_Q: 
+        return Q;
     case GLFW_KEY_ESCAPE:
         return Esc;
+    case GLFW_KEY_UP:
+        return Up;
+    case GLFW_KEY_DOWN:
+        return Down;
+    case GLFW_KEY_LEFT:
+        return Left;
+    case GLFW_KEY_RIGHT:
+        return Right;
+    case GLFW_KEY_SPACE:
+        return Space;
+    case GLFW_KEY_PAUSE: 
+        return Pause;
     default:
         return std::nullopt;
     }

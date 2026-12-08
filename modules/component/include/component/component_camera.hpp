@@ -29,8 +29,8 @@ public:
     {
         if(auto transform = getOwner()->getComponent<ComponentTransform>())
         {
-            glm::vec3 position = transform->getPosition();
-            glm::quat rotation = transform->getRotation();
+            glm::vec3 position = transform->getWorldPosition();
+            glm::quat rotation = transform->getWorldRotation();
             
             glm::vec3 forward = rotation * glm::vec3(0.f, 0.f, -1.f);
             glm::vec3 up = rotation * glm::vec3(0.f, 1.f, 0.f);

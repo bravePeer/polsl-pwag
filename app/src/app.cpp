@@ -9,6 +9,7 @@
 #include "physics/physics_engine.hpp"
 #include "physics/physics_rigidbody.hpp"
 #include "app/app_config.hpp"
+#include "app/game/component_player.hpp"
 
 void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& physics)
 {
@@ -40,7 +41,7 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>()->setAspectRatio(static_cast<float>(kWidth) / static_cast<float>(kHeight));
-    camera.addComponent<ComponentTransform>();
+    auto* cameraTransformComponent = camera.addComponent<ComponentTransform>();
     camera.addComponent<CompoenentMovement>();
 
     auto& terrain = scene.createEntity("terrain");
@@ -49,31 +50,30 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
     terrain.addComponent<ComponentCollider>(CollisionShapePlane{.normal = glm::vec3{0.f, 1.f, 0.f}});
     physics.addEntity(terrain);
     
-
     auto& sphere = scene.createEntity("sphere");
     sphere.addComponent<ComponentMeshRenderer>(sphereMeshR1, material.get());
-    sphere.addComponent<ComponentTransform>()->setPosition({0.f, 10.5f, -5.5f});
+    sphere.addComponent<ComponentTransform>()->setPosition({5.f, 10.5f, -5.5f});
     sphere.addComponent<ComponentRigidbody>(1 / 100.f, true);
     sphere.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
     physics.addEntity(sphere);
 
     auto& sphere2 = scene.createEntity("sphere2");
     sphere2.addComponent<ComponentMeshRenderer>(sphereMeshR1, material.get());
-    sphere2.addComponent<ComponentTransform>()->setPosition({0.f, 15.5f, -5.f});
-    sphere2.addComponent<ComponentRigidbody>(1 / 1000.f, true);
+    sphere2.addComponent<ComponentTransform>()->setPosition({4.f, 15.5f, -5.f});
+    sphere2.addComponent<ComponentRigidbody>(1 / 100.f, true);
     sphere2.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
     physics.addEntity(sphere2);
-    // auto& mesh1 = scene.createEntity();
-    // // mesh1.addComponent<ComponentMeshRenderer>(objSimpleAirplane, material.get());
-    // mesh1.addComponent<ComponentTransform>()->setPosition({0.f, 10.5f, -5.5f});
-    // mesh1.addComponent<ComponentRigidbody>(1 / 100.f, true);
-    // mesh1.addComponent<ComponentCollider>(CollisionShapeSphere{.center = glm::vec3{0.f}, .radius = 5.f});
-    // physics.addEntity(mesh1);
-    // mesh1.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
-    //     auto transform = comp->getOwner()->getComponent<ComponentTransform>();
-    //     const float angle = 3.141f * deltaTime / 2;
-    //     transform->rotate(angle, glm::vec3(0.f, 1.f, 1.f));
-    // });
+
+    auto& planeEntity = scene.createEntity("airplane");
+    planeEntity.addComponent<ComponentMeshRenderer>(objSimpleAirplane, material.get());
+    auto* planeTransformComponent = planeEntity.addComponent<ComponentTransform>();
+    planeTransformComponent->setPosition({0.f, 0.f, -5.5f});
+    cameraTransformComponent->setParent(planeTransformComponent);
+    cameraTransformComponent->setPosition({0.f, 2.f, 8.f});
+    planeEntity.addComponent<ComponentRigidbody>(1 / 100.f, true);
+    planeEntity.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
+    planeEntity.addComponent<ComponentPlayer>(&terrain);
+    physics.addEntity(planeEntity);
 
     auto& mesh2 = scene.createEntity();
     mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, material.get());

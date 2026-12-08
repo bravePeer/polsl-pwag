@@ -99,7 +99,7 @@ public:
         for(uint32_t i = 0; i < drawItems.size(); i++)
         {
             UniformBufferObject ubo = {
-                .model = drawItems[i].transform->getTransform(),
+                .model = drawItems[i].transform->getWorldTransform(),
                 .view = uboCamera.view,
                 .proj = uboCamera.projection
             };

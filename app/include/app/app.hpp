@@ -116,6 +116,8 @@ private:
 
     void fixedUpdate(const float deltaTime)
     {
+        scene.fixedUpdate(deltaTime);
+
         physics.step(deltaTime);
     }
 

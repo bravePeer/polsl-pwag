@@ -84,7 +84,32 @@ public:
         return scale;
     }
 
-    glm::mat4 getTransform()
+    void setParent(ComponentTransform* newParent)
+    {
+        parent = newParent;
+    }
+
+    ComponentTransform* getParent() const
+    {
+        return parent;
+    }
+
+    glm::mat4 getWorldTransform() const
+    {
+        return parent ? parent->getWorldTransform() * getTransform() : getTransform();
+    }
+
+    glm::quat getWorldRotation() const
+    {
+        return parent ? parent->getWorldRotation() * rotation : rotation;
+    }
+
+    glm::vec3 getWorldPosition() const
+    {
+        return glm::vec3(getWorldTransform()[3]);
+    }
+
+    glm::mat4 getTransform() const
     {
         if(dirty)
         {
@@ -103,7 +128,8 @@ private:
     glm::quat rotation = glm::quat(1.0f, 0.f, 0.f, 0.f);
     glm::vec3 scale = glm::vec3(1.f);
 
-    /// Czy mutable daje tu jakiekolwiek korzyści?
+    ComponentTransform* parent = nullptr;
+
     // Cached transformation matrix
     mutable glm::mat4 transform;
     mutable bool dirty = true;
