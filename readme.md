@@ -7,5 +7,10 @@
     - `vcpkg install shader-slang`
 4. Install Ninja
 5. Install CMake
-6. To configure project run:
-    `cmake -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE=<path_to_vcpkg>/scripts/buildsystems/vcpkg.cmake"`
+6. Set environment variables:
+    - `VCPKG_ROOT` e.g. `VCPKG_ROOT=C:/vcpkg`
+    - `MSYS2_ROOT` e.g. `MSYS2=C:/msys64`
+7. To configure project run (or use VS Code command):
+    `cmake --preset Debug`
+8. To build project run (or use VS Code command):
+    `cmake --build build`
