@@ -20,12 +20,18 @@ public:
 
     void createDescriptorSetLayout()
     {
-        std::array<vk::DescriptorSetLayoutBinding, 1> uboBinding = {{
+        std::array<vk::DescriptorSetLayoutBinding, 2> uboBinding = {{
             {
                 .binding = 0, 
                 .descriptorType = vk::DescriptorType::eUniformBufferDynamic, 
                 .descriptorCount = 1,
                 .stageFlags = vk::ShaderStageFlagBits::eVertex    
+            },
+            {
+                .binding = 1,
+                .descriptorType = vk::DescriptorType::eStorageBuffer,
+                .descriptorCount = 1,
+                .stageFlags = vk::ShaderStageFlagBits::eFragment
             }
         }};
         vk::DescriptorSetLayoutCreateInfo uboLayoutInfo{
@@ -51,9 +57,13 @@ public:
 
     void createDescriptorPool(uint32_t textureViewsCount)
     {
-        std::array<vk::DescriptorPoolSize, 2> poolSize = {{
+        std::array<vk::DescriptorPoolSize, 3> poolSize = {{
             {
                 .type = vk::DescriptorType::eUniformBufferDynamic,  
+                .descriptorCount = 1
+            },
+            {
+                .type = vk::DescriptorType::eStorageBuffer,
                 .descriptorCount = 1
             },
             {
@@ -70,11 +80,11 @@ public:
         descriptorPool = vk::raii::DescriptorPool(vkDevice.getDevice(), poolInfo);
     }
 
-    void createDescriptorSet(const GpuBuffer& buffer, const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
+    void createDescriptorSet(const GpuBuffer& buffer, const GpuBuffer& materialBuffer, const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
     {
         createDescriptorSetLayout();
         createDescriptorPool(static_cast<uint32_t>(images.size()));
-        allocateUboSet(buffer);
+        allocateUboSet(buffer, materialBuffer);
         allocateTextureSets(images, sampler);
         setLayouts = {uboDescriptorSetLayout, textureDescriptorSetLayout};
     }
@@ -104,9 +114,7 @@ private:
     std::vector<vk::raii::DescriptorSet> textureDescriptorSets;
     std::array<vk::DescriptorSetLayout, 2> setLayouts{};
 
-
-
-    void allocateUboSet(const GpuBuffer& buffer)
+    void allocateUboSet(const GpuBuffer& buffer, const GpuBuffer& materialBuffer)
     {
         vk::DescriptorSetAllocateInfo allocInfo{
             .descriptorPool = *descriptorPool,
@@ -130,7 +138,22 @@ private:
             .pBufferInfo     = &bufferInfo
         };
 
-        vkDevice.getDevice().updateDescriptorSets(descriptorWrite, {});
+        vk::DescriptorBufferInfo materialBufferInfo{
+            .buffer = materialBuffer.buffer, 
+            .offset = 0, 
+            .range = materialBuffer.size
+        };
+
+        vk::WriteDescriptorSet materialDescriptorWrite = {
+            .dstSet          = *uboDescriptorSet,
+            .dstBinding      = 1,
+            .dstArrayElement = 0,
+            .descriptorCount = 1,
+            .descriptorType  = vk::DescriptorType::eStorageBuffer,
+            .pBufferInfo     = &materialBufferInfo
+        };
+
+        vkDevice.getDevice().updateDescriptorSets({descriptorWrite, materialDescriptorWrite}, {});
     }
 
     void allocateTextureSets(const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)

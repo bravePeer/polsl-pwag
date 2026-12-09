@@ -37,7 +37,7 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
     auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{0, 255, 0});
     auto textureTexture = resourceManager.load<ResourceTexture>("texture", "../assets/textures/texture_raw.ppm");
     
-    auto material = resourceManager.load<ResourceMaterial>("testMaterial", glm::vec4{1.f, 0.f, 0.f, 0.f}, textureTexture.get());
+    auto material = resourceManager.load<ResourceMaterial>("testMaterial", glm::vec4{1.f, 0.f, 0.f, 1.f}, textureTexture.get());
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>()->setAspectRatio(static_cast<float>(kWidth) / static_cast<float>(kHeight));

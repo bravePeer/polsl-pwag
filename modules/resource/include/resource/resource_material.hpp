@@ -26,6 +26,26 @@ public:
         return index;
     }
 
+    glm::vec4 getColorDiffuse() const
+    {
+        return colorDiffuse;
+    }
+
+    glm::vec3 getColorSpecular() const
+    {
+        return colorSpecular;
+    }
+
+    float getColorShiness() const
+    {
+        return colorShiness;
+    }
+
+    glm::vec3 getColorAmbient() const
+    {
+        return colorAmbient;
+    }
+
 private:
     uint32_t index = 0;
     /// @brief Color base/diffuse, Kd with alpha

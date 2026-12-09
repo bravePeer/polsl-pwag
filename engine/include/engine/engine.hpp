@@ -46,7 +46,7 @@ public:
     }
 
     void initBuffers(std::vector<std::unique_ptr<Entity>>& entities)
-    {
+    {        
         renderer.init(entities.size(), gpuResourceManager.getTextureImage(), textureSampler, swapchain.getFormat(), depthTarget.getFormat());
     }
 

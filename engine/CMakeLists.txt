@@ -9,4 +9,5 @@ target_link_libraries(Engine
     PUBLIC glm::glm 
     PUBLIC AppComponent
     PUBLIC AppResource
+    PUBLIC AppLogger
 )

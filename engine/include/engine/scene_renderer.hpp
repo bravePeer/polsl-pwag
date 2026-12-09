@@ -20,6 +20,7 @@
 struct PushConstant
 {
     uint32_t flags;
+    uint32_t materialIndex;
 };
 
 class SceneRenderer
@@ -55,7 +56,7 @@ public:
     void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler, vk::Format colorFormat, vk::Format depthFormat)
     {
         uboStorageModel.create(maxObjects);
-        descriptorManger.createDescriptorSet(uboStorageModel.getBuffer(), images, sampler);
+        descriptorManger.createDescriptorSet(uboStorageModel.getBuffer(), gpuResourceManager.getMaterialBuffer(), images, sampler);
         pipeline.emplace(vkDevice, createPipelineConfig(colorFormat, depthFormat));
     }
 
@@ -114,17 +115,6 @@ public:
         // Rendering commands will go here
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline->getPipeline());
         
-        PushConstant pc{
-            .flags = 4
-        };
-        
-        commandBuffer.pushConstants<PushConstant>(
-            pipeline->getPipelineLayout(), 
-            vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 
-            0, 
-            pc
-        );
-        
         renderMeshes(commandBuffer, frame);
     }
 
@@ -155,6 +145,18 @@ public:
                 );
                 lastTextureSet = textureSet;
             }
+
+            PushConstant pc{
+                .flags = 1,
+                .materialIndex = drawItem.material->getIndex()
+            };
+            
+            commandBuffer.pushConstants<PushConstant>(
+                pipeline->getPipelineLayout(), 
+                vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 
+                0, 
+                pc
+            );
 
             commandBuffer.bindDescriptorSets(
                 vk::PipelineBindPoint::eGraphics,

@@ -9,6 +9,10 @@
 #include "engine/immediate_commands.hpp"
 #include "engine/gpu_allocator.hpp"
 #include "engine/vulkan_device.hpp"
+#include "logger/logger_log_module.hpp"
+#include "engine/ubo.hpp"
+
+inline constexpr LogModule logGpuResourceManager{"GpuResourceManager"};
 
 /// @brief Loads resources to GPU memory
 class GpuResourceManager
@@ -100,15 +104,51 @@ public:
     {
         if(materials.empty())
         {
-            /// @todo Add log "Nothing laoded"
+            logGpuResourceManager.info("Nothing to load");
             return;
         }
-        // materials[0].
+        std::vector<UboMaterial> gpuMaterials;
+        gpuMaterials.reserve(materials.size());
+
+        for(uint32_t i = 0; i < static_cast<uint32_t>(materials.size()); i++)
+        {
+            materials[i]->setIndex(i);
+            gpuMaterials.push_back(UboMaterial{
+                .colorDiffuse = materials[i]->getColorDiffuse(),
+                .colorSpecular = materials[i]->getColorSpecular(),
+                .colorShiness = materials[i]->getColorShiness(),
+                .colorAmbient = materials[i]->getColorAmbient(),
+                .padding = 0.f
+            });
+        }
+
+        vk::DeviceSize bufferSize = static_cast<vk::DeviceSize>(gpuMaterials.size() * sizeof(UboMaterial));
+
+        auto stagingBuffer = gpuAllocator.createBuffer(bufferSize,
+            vk::BufferUsageFlagBits::eTransferSrc, 
+            vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
+        );
+
+        auto dataStaging = static_cast<uint8_t*>(stagingBuffer.bufferMemory.mapMemory(0, bufferSize));
+        memcpy(dataStaging, &gpuMaterials[0], bufferSize);
+        stagingBuffer.bufferMemory.unmapMemory();
+
+        materialBuffer = gpuAllocator.createBuffer(bufferSize,
+            vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
+            vk::MemoryPropertyFlagBits::eDeviceLocal
+        );
+
+        copyBuffer(materialBuffer.buffer, stagingBuffer.buffer, bufferSize);
     }
 
     const std::vector<GpuImage>& getTextureImage() const
     {
         return gpuImages;
+    }
+
+    const GpuBuffer& getMaterialBuffer() const
+    {
+        return materialBuffer;
     }
 
 private:
@@ -120,6 +160,7 @@ private:
     GpuBuffer vertexBuffer;
     GpuBuffer indexBuffer;
     std::vector<GpuImage> gpuImages;
+    GpuBuffer materialBuffer;
 
     void createTextureImageView()
     {

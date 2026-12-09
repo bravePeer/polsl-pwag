@@ -30,6 +30,7 @@ struct UniformBuffer {
 struct PushConstant
 {
     VertexFlags flags;
+    uint32_t materialIndex;
 };
 
 struct VertexOutput {
@@ -45,13 +46,18 @@ PushConstant pc;
 ConstantBuffer<UniformBuffer> ubo;
 
 struct MaterialUbo {
-    float3 colorBase;
+    float4 colorDiffuse;
+    float3 colorSpecular;
+    float colorShiness;
+    float3 colorAmbient;
+    float padding;
 };
+
+[[vk::binding(1, 0)]]
+StructuredBuffer<MaterialUbo> materialUbo;
 
 [[vk::binding(0, 1)]]
 Sampler2D texture;
-// [[vk::binding(1, 1)]]
-// ConstantBuffer<MaterialUbo> materialUbo;
 
 [shader("vertex")]
 VertexOutput vertMain(VertexInput inVert) {
@@ -67,7 +73,7 @@ float4 fragMain(VertexOutput inVert) : SV_Target
 {
     if (pc.flags & VertexFlags::UseOnlyColor)
     {
-        return float4(inVert.color, 1.0);
+        return materialUbo[pc.materialIndex].colorDiffuse * float4(inVert.color, 1.0);
     }
     else if (pc.flags & VertexFlags::RedAll)
     {
@@ -79,6 +85,6 @@ float4 fragMain(VertexOutput inVert) : SV_Target
     }
     else
     {
-        return float4(inVert.color * texture.Sample(inVert.texCoord).rgb, 1.0);
+        return materialUbo[pc.materialIndex].colorDiffuse * float4(texture.Sample(inVert.texCoord).rgb, 1.0);
     }
 }

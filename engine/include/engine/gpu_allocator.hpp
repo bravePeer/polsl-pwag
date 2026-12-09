@@ -49,6 +49,7 @@ public:
         buffer.bufferMemory = vk::raii::DeviceMemory(device, allocInfo);
         buffer.buffer.bindMemory(*buffer.bufferMemory, 0);
         buffer.offset = 0;
+        buffer.size = size;
 
         return buffer;
     }
