@@ -13,6 +13,8 @@
 #include <glm/glm.hpp>
 #include <unordered_map>
 #include <memory>
+#include <ranges>
+#include <filesystem>
 
 class ParserObj
 {
@@ -24,7 +26,12 @@ public:
     void parse()
     {
         parseMesh();
-        
+        parseMaterials();
+
+        if(materialName.size() != materials.size())
+        {
+            throw std::runtime_error("Wrong count of materials");
+        }
     }
 
     std::unique_ptr<ResourceMesh::ResourceMeshData> takeMesh()
@@ -32,18 +39,42 @@ public:
         auto data = std::make_unique<ResourceMesh::ResourceMeshData>();
         data->vertices = std::move(vertices);
         data->indices = std::move(indices);
+        data->subMeshes = std::move(subMeshes);
         return data;
+    }
+
+    std::vector<std::pair<std::string, ResourceMaterial::ResourceMaterialData>> takeMaterials()
+    {
+        return std::move(materials);
+    }
+
+    const std::string& getName() const
+    {
+        return objName;
+    }
+
+    const std::vector<std::string>& getMaterialSlotNames() const
+    {
+        return materialName;
     }
 
 private:
     std::string path;
+    std::string materialsPath;
+
+    std::string objName = "None";
+
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    std::vector<ResourceMesh::ResourceMeshSubMesh> subMeshes;
     std::unordered_map<std::string, uint32_t> keyToIndex;
 
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
     std::vector<glm::vec2> uvs;
+
+    std::vector<std::pair<std::string, ResourceMaterial::ResourceMaterialData>> materials;
+    std::vector<std::string> materialName;
 
     void parseLine(const std::string& line)
     {
@@ -53,11 +84,15 @@ private:
         ss >> cmd;
         if(cmd == "mtllib")
         { /* Load material */
-
+            std::string val;
+            readValue(ss, val);
+            materialsPath = (std::filesystem::path(path).parent_path() / val).string();
         }
         else if(cmd == "o")
         {
-
+            std::string val;
+            readValue(ss, val);
+            objName = val;
         }
         else if(cmd == "v")
         {
@@ -88,7 +123,49 @@ private:
         }
         else if(cmd == "usemtl")
         {
+            std::string val;
+            readValue(ss, val);
+            bool addMaterial = true;
 
+            if(!indices.empty() && (subMeshes.size() == 1))
+            {
+                subMeshes.back().indicesCount = static_cast<uint32_t>(indices.size()) - subMeshes.back().indexOffset;
+                auto materialSlot = static_cast<uint32_t>(materialName.size());
+                subMeshes.push_back(ResourceMesh::ResourceMeshSubMesh{
+                    .indexOffset = static_cast<uint32_t>(indices.size()),
+                    .indicesCount = 0,
+                    .materialSlot = materialSlot,
+                });
+            }
+            else if(indices.empty())
+            {
+                subMeshes.back().materialSlot = static_cast<uint32_t>(materialName.size());
+            }
+            else
+            {
+                auto materialSlot = static_cast<uint32_t>(materialName.size());
+                for(auto [i, matName] : materialName | std::views::enumerate)
+                {
+                    if(matName == val)
+                    {
+                        materialSlot = static_cast<uint32_t>(i);
+                        addMaterial = false;
+                        break;
+                    }
+                }
+
+                subMeshes.back().indicesCount = static_cast<uint32_t>(indices.size()) - subMeshes.back().indexOffset;
+                subMeshes.push_back(ResourceMesh::ResourceMeshSubMesh{
+                    .indexOffset = static_cast<uint32_t>(indices.size()),
+                    .indicesCount = 0,
+                    .materialSlot = materialSlot,
+                });
+            }
+ 
+            if(addMaterial)
+            {
+                materialName.push_back(val);
+            }
         }
         else if(cmd == "f")
         {
@@ -191,6 +268,12 @@ private:
             throw std::runtime_error("Open .obj file error");
         }
 
+        subMeshes.push_back(ResourceMesh::ResourceMeshSubMesh{
+            .indexOffset = 0,
+            .indicesCount = 0,
+            .materialSlot = kDefaultMaterialIndex // Use default material
+        });
+
         std::string line;
         while(std::getline(objFile, line))
         {
@@ -204,21 +287,122 @@ private:
         }
 
         objFile.close();
+        subMeshes.back().indicesCount = static_cast<uint32_t>(indices.size()) - subMeshes.back().indexOffset;
     }
 
-    void parseMaterial(std::string path)
+    void parseMaterialLine(const std::string& line)
     {
+        std::stringstream ss(line);
+        std::string cmd;
+        
+        ss >> cmd;
+        if(cmd == "newmtl")
+        {
+            std::string val;
+            readValue(ss, val);
+            materials.emplace_back(std::pair(val, ResourceMaterial::ResourceMaterialData()));
+        }
+        else if(!materials.empty())
+        {
+            if(cmd == "Ns")
+            {
+                readValue(ss, materials.back().second.colorShiness);
+            }
+            else if(cmd == "Ka")
+            {
+                std::array<float, 3> val;
+                readValue(ss, val[0]);
+                readValue(ss, val[1]);
+                readValue(ss, val[2]);
+                materials.back().second.colorAmbient = glm::vec3{val[0], val[1], val[2]};
+            }
+            else if(cmd == "Kd")
+            {
+                std::array<float, 3> val;
+                readValue(ss, val[0]);
+                readValue(ss, val[1]);
+                readValue(ss, val[2]);
+                materials.back().second.colorDiffuse = glm::vec4{val[0], val[1], val[2], 1.f};
+            }
+            else if(cmd == "Ks")
+            {
+                std::array<float, 3> val;
+                readValue(ss, val[0]);
+                readValue(ss, val[1]);
+                readValue(ss, val[2]);
+                materials.back().second.colorSpecular = glm::vec3{val[0], val[1], val[2]};
+            }
+            else if(cmd == "Ke")
+            {
+                
+            }
+            else if(cmd == "Ni")
+            {
+                
+            }
+            else if(cmd == "d")
+            {
+                
+            }
+            else if(cmd == "illum")
+            {
+                
+            }
+            else 
+            {
+                throw std::runtime_error("Command not supported! " + cmd);
+            }
+        }
+    }
 
+    void parseMaterials()
+    {
+        std::ifstream materialFile(materialsPath);
+        if(!materialFile)
+        {
+            throw std::runtime_error("Open .mtl file error");
+        }
+
+        std::string line;
+        while(std::getline(materialFile, line))
+        {
+            // Skip comment or empty line
+            if(line.empty() || line[0] == '#')
+            {
+                continue;
+            }
+
+            parseMaterialLine(line);
+        }
+
+        materialFile.close();
     }
 };
 
-inline ResourceHandle<ResourceMesh> loadObj(const std::string& path, ResourceManager& resourceManager, const std::string& name = "")
+inline std::pair<ResourceMesh*, std::vector<ResourceMaterial*>> loadObjWithMaterials(const std::string& path, ResourceManager& resourceManager, const std::string& name = "")
 {
     ParserObj parser(path);
     parser.parse();
-    if(name == "")
+        
+    auto meshe = parser.takeMesh();
+    auto materials = parser.takeMaterials();
+    const auto& materialNames = parser.getMaterialSlotNames();
+
+    std::vector<ResourceMaterial*> loadedMaterials;
+
+    for(const auto& matName : materialNames)
     {
-        return resourceManager.load<ResourceMesh>(path, parser.takeMesh());
+        auto it = std::ranges::find_if(materials, [&matName](const auto& mat){
+            return matName == mat.first;
+        });
+        if(it == materials.end())
+        {
+            throw std::runtime_error(std::format( "Can not find material: {}", matName));
+        }
+        auto rMaterial = resourceManager.load<ResourceMaterial>(name.empty() ? parser.getName() + "_" +  it->first : name + "_" + parser.getName() + "_" + it->first, it->second);
+        loadedMaterials.push_back(rMaterial.get());
     }
-    return resourceManager.load<ResourceMesh>(name, parser.takeMesh());
+
+    auto loadedMesh = resourceManager.load<ResourceMesh>(name.empty() ? parser.getName() : name + "_" + parser.getName(), std::move(meshe));
+    return std::pair(loadedMesh.get(), loadedMaterials);
 }

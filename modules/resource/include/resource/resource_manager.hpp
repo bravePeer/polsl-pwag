@@ -6,9 +6,12 @@
 #include <type_traits>
 #include <cstdint>
 #include <vector>
-#include <typeinfo>
 #include "resource/resource.hpp"
 #include "resource/resource_mesh.hpp"
+#include "logger/logger_log_module.hpp"
+#include <format>
+
+inline constexpr LogModule logResourceManager{"ResourceManager"};
 
 class ResourceManager;
 
@@ -68,6 +71,15 @@ public:
     template <typename T, typename... Args>
     ResourceHandle<T> load(const std::string& nameId, Args&&... args)
     {
+        if constexpr (requires { T::getClassName(); })
+        {
+            logResourceManager.info(std::format("Loading module {}, name: {}", T::getClassName(), nameId));
+        }
+        else
+        {
+            logResourceManager.info(std::format("Loading module Unknown, name: {}", nameId));
+        }
+
         static_assert(std::is_base_of_v<Resource, T>, "T must derive from Resource");
 
         auto& resourcesType = resources[std::type_index(typeid(T))];

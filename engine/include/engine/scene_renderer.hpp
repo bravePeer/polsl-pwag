@@ -51,6 +51,8 @@ public:
         const ResourceMesh* mesh = nullptr;
         ComponentTransform* transform = nullptr;
         Object obj;
+        uint32_t textureSlot;
+        uint32_t objectIndex;
     };
 
     void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler, vk::Format colorFormat, vk::Format depthFormat)
@@ -71,23 +73,29 @@ public:
     void addEntities(const std::vector<Entity*>& entitiesToRender)
     {
         drawItems.clear();
-        for(auto& entity : entitiesToRender)
+        for(uint32_t i = 0; i < entitiesToRender.size(); i++)
         {
+            const auto& entity = entitiesToRender[i];
             const auto& meshRender = entity->getComponent<ComponentMeshRenderer>();
             const auto& transform = entity->getComponent<ComponentTransform>();
-            const auto& [mesh, material] = meshRender->getMeshMaterial();
+            const auto& mesh = meshRender->getMesh();
             const auto& meshLocation = mesh->getMeshLocation();
 
-            drawItems.push_back({
-                .material = material,
-                .mesh = mesh,
-                .transform = transform,
-                .obj = {
-                    .indicesCount = static_cast<uint32_t>(meshLocation.indicesCount),
-                    .indexOffset = static_cast<uint32_t>(meshLocation.indexOffset),
-                    .vertexOffset = static_cast<int32_t>(meshLocation.vertexOffset),
-                }
-            });
+            for(const auto& subMesh : mesh->getMeshData()->subMeshes)
+            {
+                drawItems.push_back({
+                    .material = meshRender->getMaterial(subMesh.materialSlot),
+                    .mesh = mesh,
+                    .transform = transform,
+                    .obj = {
+                        .indicesCount = subMesh.indicesCount,
+                        .indexOffset = static_cast<uint32_t>(meshLocation.indexOffset + subMesh.indexOffset),
+                        .vertexOffset = static_cast<int32_t>(meshLocation.vertexOffset),
+                    },
+                    .textureSlot = meshRender->getTextureIndex(subMesh.materialSlot),
+                    .objectIndex = i
+                });
+            }
         }
 
         std::ranges::sort(drawItems, {}, [](const DrawItem& d) {
@@ -104,7 +112,7 @@ public:
                 .view = uboCamera.view,
                 .proj = uboCamera.projection
             };
-            uboStorageModel.write(frame, i, ubo);
+            uboStorageModel.write(frame, drawItems[i].objectIndex, ubo);
         }
     }
 
@@ -133,14 +141,14 @@ public:
         {
             auto& drawItem = drawItems[i];
 
-            auto* textureSet = &descriptorManger.getTextureDescriptorSets(drawItem.material->getTextureIndex());
+            auto* textureSet = &descriptorManger.getTextureDescriptorSets(drawItem.textureSlot);
             if(textureSet != lastTextureSet)
             {
                 commandBuffer.bindDescriptorSets(
                     vk::PipelineBindPoint::eGraphics,
                     pipeline->getPipelineLayout(), 
                     1,
-                    **textureSet, 
+                    **textureSet,
                     {}
                 );
                 lastTextureSet = textureSet;
@@ -163,7 +171,7 @@ public:
                 pipeline->getPipelineLayout(), 
                 0,
                 *descriptorManger.getUboDescriptorSets(), 
-                uboStorageModel.offset(frame, i)
+                uboStorageModel.offset(frame, drawItems[i].objectIndex)
             );
 
             commandBuffer.drawIndexed(

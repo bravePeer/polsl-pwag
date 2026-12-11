@@ -6,7 +6,7 @@
 class ResourceMesh : public Resource
 {
 public:
-    struct SubMesh
+    struct ResourceMeshSubMesh
     {
         uint32_t indexOffset = 0;
         uint32_t indicesCount = 0;
@@ -17,7 +17,7 @@ public:
     {
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
-        std::vector<SubMesh> subMeshes;
+        std::vector<ResourceMeshSubMesh> subMeshes;
 
         uint64_t getVerticesSize() const
         {
@@ -50,7 +50,7 @@ public:
     { 
         if(this->meshData && this->meshData->subMeshes.empty())
         {
-            this->meshData->subMeshes.push_back(SubMesh{
+            this->meshData->subMeshes.push_back(ResourceMeshSubMesh{
                 .indexOffset = 0,
                 .indicesCount = static_cast<uint32_t>(this->meshData->indices.size()),
                 .materialSlot = 0
@@ -64,6 +64,11 @@ public:
         {
             doUnload();
         }
+    }
+
+    static std::string_view getClassName()
+    {
+        return "ResourceMesh";
     }
 
     const ResourceMeshLocation& getMeshLocation() const

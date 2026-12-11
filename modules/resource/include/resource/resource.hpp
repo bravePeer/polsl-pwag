@@ -17,6 +17,11 @@ public:
 
     virtual ~Resource() = default;
 
+    virtual std::string_view getResourceTypeName() const
+    {
+        return "Resource";
+    }
+
     bool load()
     {
         if(state != State::NotLoaded)

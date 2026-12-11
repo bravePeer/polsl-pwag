@@ -34,6 +34,11 @@ public:
         textureData.push_back(pixel);
     }
 
+    static std::string_view getClassName()
+    {
+        return "ResourceTexture";
+    }
+
     uint32_t getWidth() const
     {
         return width;

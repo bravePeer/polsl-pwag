@@ -30,14 +30,23 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
             createSphere(1.f)
     )).get();
 
-    auto objMonkey = loadObj("../assets/models/monkey/out/monkey.obj", resourceManager, "obj_monkey").get();
-    auto objCube = loadObj("../assets/models/cube/out/cube.obj", resourceManager, "obj_cube").get();
-    auto objSimpleAirplane = loadObj("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane").get();
+    auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{255, 255, 255});
 
-    auto textureDefault = resourceManager.load<ResourceTexture>("default", ResourceTexture::ResourceTexturePixel{0, 255, 0});
+    auto [objSimpleAirplaneMesh, objSimpleAirplaneMeshMaterial] = loadObjWithMaterials("../assets/models/simple_plane/out/simple_plane.obj", resourceManager, "obj_simple_plane");
+    for(auto& mat : objSimpleAirplaneMeshMaterial)
+    {
+        mat->setTexture(textureDefault.get());
+    }
+    
     auto textureTexture = resourceManager.load<ResourceTexture>("texture", "../assets/textures/texture_raw.ppm");
     
-    auto material = resourceManager.load<ResourceMaterial>("testMaterial", glm::vec4{1.f, 0.f, 0.f, 1.f}, textureTexture.get());
+    auto material = resourceManager.load<ResourceMaterial>("testMaterial", 
+        ResourceMaterial::ResourceMaterialData{
+            .colorDiffuse = glm::vec4{0.f, 1.f, 0.f, 1.f}
+        }, 
+        textureDefault.get()
+    );
+    
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>()->setAspectRatio(static_cast<float>(kWidth) / static_cast<float>(kHeight));
@@ -45,27 +54,27 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
     camera.addComponent<CompoenentMovement>();
 
     auto& terrain = scene.createEntity("terrain");
-    terrain.addComponent<ComponentMeshRenderer>(planeMesh, material.get());
+    terrain.addComponent<ComponentMeshRenderer>(planeMesh, std::vector<ResourceMaterial*>{material.get()});
     terrain.addComponent<ComponentTransform>()->setPosition({0.f, -2.f, 0.f});
     terrain.addComponent<ComponentCollider>(CollisionShapePlane{.normal = glm::vec3{0.f, 1.f, 0.f}});
     physics.addEntity(terrain);
     
     auto& sphere = scene.createEntity("sphere");
-    sphere.addComponent<ComponentMeshRenderer>(sphereMeshR1, material.get());
+    sphere.addComponent<ComponentMeshRenderer>(sphereMeshR1, std::vector<ResourceMaterial*>{material.get()});
     sphere.addComponent<ComponentTransform>()->setPosition({5.f, 10.5f, -5.5f});
     sphere.addComponent<ComponentRigidbody>(1 / 100.f, true);
     sphere.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
     physics.addEntity(sphere);
 
     auto& sphere2 = scene.createEntity("sphere2");
-    sphere2.addComponent<ComponentMeshRenderer>(sphereMeshR1, material.get());
+    sphere2.addComponent<ComponentMeshRenderer>(sphereMeshR1, std::vector<ResourceMaterial*>{material.get()});
     sphere2.addComponent<ComponentTransform>()->setPosition({4.f, 15.5f, -5.f});
     sphere2.addComponent<ComponentRigidbody>(1 / 100.f, true);
     sphere2.addComponent<ComponentCollider>(CollisionShapeSphere{.radius = 1.f});
     physics.addEntity(sphere2);
 
     auto& planeEntity = scene.createEntity("airplane");
-    planeEntity.addComponent<ComponentMeshRenderer>(objSimpleAirplane, material.get());
+    planeEntity.addComponent<ComponentMeshRenderer>(objSimpleAirplaneMesh, objSimpleAirplaneMeshMaterial);
     auto* planeTransformComponent = planeEntity.addComponent<ComponentTransform>();
     planeTransformComponent->setPosition({0.f, 0.f, -5.5f});
     cameraTransformComponent->setParent(planeTransformComponent);
@@ -76,7 +85,7 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
     physics.addEntity(planeEntity);
 
     auto& mesh2 = scene.createEntity();
-    mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, material.get());
+    mesh2.addComponent<ComponentMeshRenderer>(cubeMesh, std::vector<ResourceMaterial*>{material.get()});
     mesh2.addComponent<ComponentTransform>()->setPosition({0.f, 0.f, -10.5f});
     mesh2.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();
@@ -85,7 +94,7 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
     });
 
     auto& mesh3 = scene.createEntity();
-    mesh3.addComponent<ComponentMeshRenderer>(coneMesh, material.get());
+    mesh3.addComponent<ComponentMeshRenderer>(coneMesh, std::vector<ResourceMaterial*>{material.get()});
     mesh3.addComponent<ComponentTransform>()->setPosition({-.4f, 0.f, -10.5f});
     mesh3.addComponent<ComponentAny>([](ComponentAny* comp, float deltaTime){
         auto transform = comp->getOwner()->getComponent<ComponentTransform>();

@@ -6,4 +6,5 @@ target_include_directories(AppResource PUBLIC include)
 
 target_link_libraries(AppResource
     PUBLIC glm::glm
+    PUBLIC AppLogger
 )
