@@ -99,6 +99,11 @@ public:
         return parent ? parent->getWorldTransform() * getTransform() : getTransform();
     }
 
+    glm::mat4 getNormalMatrix() const
+    {
+        return glm::transpose(glm::inverse(getWorldTransform()));
+    }
+
     glm::quat getWorldRotation() const
     {
         return parent ? parent->getWorldRotation() * rotation : rotation;

@@ -18,30 +18,73 @@ public:
     : vkDevice(vkDevice)
     { }
 
+    void createDescriptorSet(const GpuBuffer& frameBuffer, const GpuBuffer& modelBuffer, const GpuBuffer& materialBuffer, const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
+    {
+        createDescriptorSetLayout();
+        createDescriptorPool(static_cast<uint32_t>(images.size()));
+        allocateUboSet(frameBuffer, modelBuffer, materialBuffer);
+        allocateTextureSets(images, sampler);
+        setLayouts = {frameDescriptorSetLayout, textureDescriptorSetLayout, modelDescriptorSetLayout};
+    }
+
+    vk::raii::DescriptorSet& getUboFrameDescriptorSet()
+    {
+        return uboFrameDescriptorSet;
+    }
+
+    vk::raii::DescriptorSet& getUboModelDescriptorSet()
+    {
+        return uboModelDescriptorSet;
+    }
+
+    const std::array<vk::DescriptorSetLayout, 3>& getDescriptorSetLayouts() const
+    {
+        return setLayouts;
+    }
+
+    vk::raii::DescriptorSet& getTextureDescriptorSets(uint32_t index)
+    {
+        return textureDescriptorSets[index];
+    }
+
+private:
+    VulkanDevice& vkDevice;
+    vk::raii::DescriptorSetLayout frameDescriptorSetLayout = nullptr;
+    vk::raii::DescriptorSetLayout textureDescriptorSetLayout = nullptr;
+    vk::raii::DescriptorSetLayout modelDescriptorSetLayout = nullptr;
+    vk::raii::DescriptorPool descriptorPool = nullptr;
+    vk::raii::DescriptorSet uboFrameDescriptorSet = nullptr;
+    vk::raii::DescriptorSet uboModelDescriptorSet = nullptr;
+
+    std::vector<vk::raii::DescriptorSet> textureDescriptorSets;
+    std::array<vk::DescriptorSetLayout, 3> setLayouts{};
+
     void createDescriptorSetLayout()
     {
-        std::array<vk::DescriptorSetLayoutBinding, 2> uboBinding = {{
-            {
-                .binding = 0, 
+        /// Frame, set 0
+        std::array<vk::DescriptorSetLayoutBinding, 2> frameBindings = {{
+            { /* FrameUbo */
+                .binding = 0,
                 .descriptorType = vk::DescriptorType::eUniformBufferDynamic, 
                 .descriptorCount = 1,
-                .stageFlags = vk::ShaderStageFlagBits::eVertex    
+                .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment
             },
-            {
+            {  /* MaterialUbo */
                 .binding = 1,
                 .descriptorType = vk::DescriptorType::eStorageBuffer,
                 .descriptorCount = 1,
                 .stageFlags = vk::ShaderStageFlagBits::eFragment
             }
         }};
-        vk::DescriptorSetLayoutCreateInfo uboLayoutInfo{
-            .bindingCount = static_cast<uint32_t>(uboBinding.size()),
-            .pBindings = uboBinding.data()
+        vk::DescriptorSetLayoutCreateInfo frameLayoutInfo{
+            .bindingCount = static_cast<uint32_t>(frameBindings.size()),
+            .pBindings = frameBindings.data()
         };
-        uboDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), uboLayoutInfo);
+        frameDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), frameLayoutInfo);
 
-        std::array<vk::DescriptorSetLayoutBinding, 1> texturesBinding = {{
-            {
+        /// Texture, set 1
+        std::array<vk::DescriptorSetLayoutBinding, 1> texturesBindings = {{
+            { /* TextureSampler */
                 .binding = 0, 
                 .descriptorType = vk::DescriptorType::eCombinedImageSampler, 
                 .descriptorCount = 1,
@@ -49,10 +92,25 @@ public:
             }
         }};
         vk::DescriptorSetLayoutCreateInfo textureLayoutInfo{
-            .bindingCount = static_cast<uint32_t>(texturesBinding.size()),
-            .pBindings = texturesBinding.data()
+            .bindingCount = static_cast<uint32_t>(texturesBindings.size()),
+            .pBindings = texturesBindings.data()
         };
         textureDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), textureLayoutInfo);
+    
+        /// Model, set 2
+        std::array<vk::DescriptorSetLayoutBinding, 1> modelBindings = {{
+            {
+                .binding = 0,
+                .descriptorType = vk::DescriptorType::eUniformBufferDynamic,
+                .descriptorCount = 1,
+                .stageFlags = vk::ShaderStageFlagBits::eVertex
+            }
+        }};
+        vk::DescriptorSetLayoutCreateInfo modelLayoutInfo{
+            .bindingCount = static_cast<uint32_t>(modelBindings.size()),
+            .pBindings = modelBindings.data()
+        };
+        modelDescriptorSetLayout = vk::raii::DescriptorSetLayout(vkDevice.getDevice(), modelLayoutInfo);
     }
 
     void createDescriptorPool(uint32_t textureViewsCount)
@@ -60,7 +118,7 @@ public:
         std::array<vk::DescriptorPoolSize, 3> poolSize = {{
             {
                 .type = vk::DescriptorType::eUniformBufferDynamic,  
-                .descriptorCount = 1
+                .descriptorCount = 2
             },
             {
                 .type = vk::DescriptorType::eStorageBuffer,
@@ -73,79 +131,50 @@ public:
         }};
         vk::DescriptorPoolCreateInfo poolInfo{ 
             .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, 
-            .maxSets = 1 /* ubo set */ + textureViewsCount /* texture sets */,
+            .maxSets = 1 /* frame set */ + textureViewsCount /* texture sets */ + 1 /* model set */,
             .poolSizeCount = static_cast<uint32_t>(poolSize.size()),
             .pPoolSizes = poolSize.data()
         };
         descriptorPool = vk::raii::DescriptorPool(vkDevice.getDevice(), poolInfo);
     }
 
-    void createDescriptorSet(const GpuBuffer& buffer, const GpuBuffer& materialBuffer, const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
+    void allocateUboSet(const GpuBuffer& frameBuffer, const GpuBuffer& modelBuffer, const GpuBuffer& materialBuffer)
     {
-        createDescriptorSetLayout();
-        createDescriptorPool(static_cast<uint32_t>(images.size()));
-        allocateUboSet(buffer, materialBuffer);
-        allocateTextureSets(images, sampler);
-        setLayouts = {uboDescriptorSetLayout, textureDescriptorSetLayout};
-    }
+        std::array<const vk::DescriptorSetLayout, 2> uboSetLayouts{
+            (*frameDescriptorSetLayout),
+            (*modelDescriptorSetLayout)
+        };
 
-    vk::raii::DescriptorSet& getUboDescriptorSets()
-    {
-        return uboDescriptorSet;
-    }
-
-    const std::array<vk::DescriptorSetLayout, 2>& getDescriptorSetLayouts() const
-    {
-        return setLayouts;
-    }
-
-    vk::raii::DescriptorSet& getTextureDescriptorSets(uint32_t index)
-    {
-        return textureDescriptorSets[index];
-    }
-
-private:
-    VulkanDevice& vkDevice;
-    vk::raii::DescriptorSetLayout uboDescriptorSetLayout = nullptr;
-    vk::raii::DescriptorSetLayout textureDescriptorSetLayout = nullptr;
-    vk::raii::DescriptorPool descriptorPool = nullptr;
-    /// @todo Temporary here
-    vk::raii::DescriptorSet uboDescriptorSet = nullptr;
-    std::vector<vk::raii::DescriptorSet> textureDescriptorSets;
-    std::array<vk::DescriptorSetLayout, 2> setLayouts{};
-
-    void allocateUboSet(const GpuBuffer& buffer, const GpuBuffer& materialBuffer)
-    {
         vk::DescriptorSetAllocateInfo allocInfo{
             .descriptorPool = *descriptorPool,
-            .descriptorSetCount = 1,
-            .pSetLayouts = &(*uboDescriptorSetLayout)
+            .descriptorSetCount = static_cast<uint32_t>(uboSetLayouts.size()),
+            .pSetLayouts = uboSetLayouts.data()
         };
+        auto uboDescriptorSets = std::move(vkDevice.getDevice().allocateDescriptorSets(allocInfo));
+        uboFrameDescriptorSet = std::move(uboDescriptorSets[0]);
+        uboModelDescriptorSet = std::move(uboDescriptorSets[1]);
 
-        uboDescriptorSet = std::move(vkDevice.getDevice().allocateDescriptorSets(allocInfo).front());
-        vk::DescriptorBufferInfo bufferInfo{
-            .buffer = buffer.buffer, 
+        vk::DescriptorBufferInfo frameBufferInfo{
+            .buffer = frameBuffer.buffer, 
             .offset = 0, 
-            .range = sizeof(UniformBufferObject)
+            .range = sizeof(UboFrame)
         };
-
-        vk::WriteDescriptorSet descriptorWrite = {
-            .dstSet          = *uboDescriptorSet,
+        vk::WriteDescriptorSet descriptorWrite{
+            .dstSet          = uboFrameDescriptorSet,
             .dstBinding      = 0,
             .dstArrayElement = 0,
             .descriptorCount = 1,
             .descriptorType  = vk::DescriptorType::eUniformBufferDynamic,
-            .pBufferInfo     = &bufferInfo
+            .pBufferInfo     = &frameBufferInfo
         };
 
         vk::DescriptorBufferInfo materialBufferInfo{
-            .buffer = materialBuffer.buffer, 
+            .buffer = materialBuffer.buffer,
             .offset = 0, 
             .range = materialBuffer.size
         };
-
-        vk::WriteDescriptorSet materialDescriptorWrite = {
-            .dstSet          = *uboDescriptorSet,
+        vk::WriteDescriptorSet materialDescriptorWrite{
+            .dstSet          = uboFrameDescriptorSet,
             .dstBinding      = 1,
             .dstArrayElement = 0,
             .descriptorCount = 1,
@@ -153,7 +182,21 @@ private:
             .pBufferInfo     = &materialBufferInfo
         };
 
-        vkDevice.getDevice().updateDescriptorSets({descriptorWrite, materialDescriptorWrite}, {});
+        vk::DescriptorBufferInfo modelBufferInfo{
+            .buffer = modelBuffer.buffer,
+            .offset = 0,
+            .range = sizeof(UboModel)
+        };
+        vk::WriteDescriptorSet modelDescriptorWrite{
+            .dstSet = uboModelDescriptorSet,
+            .dstBinding      = 0,
+            .dstArrayElement = 0,
+            .descriptorCount = 1,
+            .descriptorType  = vk::DescriptorType::eUniformBufferDynamic,
+            .pBufferInfo     = &modelBufferInfo
+        };
+
+        vkDevice.getDevice().updateDescriptorSets({descriptorWrite, materialDescriptorWrite, modelDescriptorWrite}, {});
     }
 
     void allocateTextureSets(const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)

@@ -9,22 +9,16 @@ enum VertexFlags
 
 struct VertexInput
 {
-    float3 inPosition;
-    float3 inColor;
+    float3 position;
+    float3 normal;
     float2 texCoord;
 };
 
-// struct FrameUbo {
-//     float4x4 view;
-//     float4x4 proj;
-//     float4x4 cameraPos;
-//     
-// }
-
-struct UniformBuffer {
-    float4x4 model;
-    float4x4 view;
-    float4x4 proj;
+struct VertexOutput {
+    float4 pos : SV_Position;
+    float3 normal;
+    float2 texCoord;
+    float3 fragPos;
 };
 
 struct PushConstant
@@ -33,19 +27,28 @@ struct PushConstant
     uint32_t materialIndex;
 };
 
-struct VertexOutput {
-    float3 color;
-    float4 pos : SV_Position;
-    float2 texCoord;
+struct UboFrame {
+    float4x4 view;
+    float4x4 proj;
+    float3 cameraPos;
+    float padding;
 };
 
-[push_constant]
-PushConstant pc;
+struct UboLight {
+    float3 position; 
+    float type; // 0 = point, 1 = directional
+    float3 color; 
+    float intensity;
+    float3 direction;
+    float range;
+};
 
-[[vk::binding(0, 0)]]
-ConstantBuffer<UniformBuffer> ubo;
+struct UboModel {
+    float4x4 model;
+    float4x4 normalMatrix;
+};
 
-struct MaterialUbo {
+struct UboMaterial {
     float4 colorDiffuse;
     float3 colorSpecular;
     float colorShiness;
@@ -53,38 +56,67 @@ struct MaterialUbo {
     float padding;
 };
 
+[push_constant]
+PushConstant pc;
+
+[[vk::binding(0, 0)]]
+ConstantBuffer<UboFrame> uboFrame;
+
 [[vk::binding(1, 0)]]
-StructuredBuffer<MaterialUbo> materialUbo;
+StructuredBuffer<UboMaterial> uboMaterial;
+
+// [[vk::binding(2, 0)]]
+// ConstantBuffer<UboLight> lightUbo;
 
 [[vk::binding(0, 1)]]
 Sampler2D texture;
 
+[[vk::binding(0, 2)]]
+ConstantBuffer<UboModel> uboModel;
+
 [shader("vertex")]
 VertexOutput vertMain(VertexInput inVert) {
     VertexOutput output;
-    output.pos = mul(ubo.proj, mul(ubo.view, mul(ubo.model, float4(inVert.inPosition, 1.0))));
-    output.color = inVert.inColor;
+    output.pos = mul(uboFrame.proj, mul(uboFrame.view, mul(uboModel.model, float4(inVert.position, 1.0))));
+    
+    output.normal = mul((float3x3)uboModel.normalMatrix, inVert.normal);
+
     output.texCoord = inVert.texCoord;
+    output.fragPos = (mul(uboModel.model, float4(inVert.position, 1.f))).xyz;
     return output;
 }
 
 [shader("fragment")]
 float4 fragMain(VertexOutput inVert) : SV_Target
 {
-    if (pc.flags & VertexFlags::UseOnlyColor)
-    {
-        return materialUbo[pc.materialIndex].colorDiffuse * float4(inVert.color, 1.0);
-    }
-    else if (pc.flags & VertexFlags::RedAll)
-    {
-        return float4(1., 0., 0., 1.0);
-    }
-    else if (pc.flags & VertexFlags::UseOnlyTexture)
-    {
-        return texture.Sample(inVert.texCoord);
-    }
-    else
-    {
-        return materialUbo[pc.materialIndex].colorDiffuse * float4(texture.Sample(inVert.texCoord).rgb, 1.0);
-    }
+    // color = (ambient + diffuse) * Kd * texture  +  specular^Ns * Ks  (+ Ke)
+    // Ke is not calculated
+
+    UboMaterial material = uboMaterial[pc.materialIndex];
+    float4 texColor = texture.Sample(inVert.texCoord);
+    float3 albedo = material.colorDiffuse.rgb * texColor.rgb;
+
+    float3 lightPos = { 5.f, 5.f, -15.f };
+    float ambientStrength = 0.1f;
+    float3 lightColor = { 1.f, 1.f, 1.f };
+
+    float3 normal = normalize(inVert.normal);
+    float3 lightDirection = normalize(lightPos - inVert.fragPos);
+    float3 viewDirection = normalize(uboFrame.cameraPos - inVert.fragPos);
+
+    // Ambient light
+    float3 ambient = ambientStrength * lightColor;
+
+    // Diffuse light
+    float diff = max(dot(normal, lightDirection), 0.f);
+    float3 diffuse = diff * lightColor;
+
+    // Specular light
+    float3 ref = reflect(-lightDirection, normal);
+    float spec = diff > 0.f ? pow(max(dot(viewDirection, ref), 0.f), max(material.colorShiness, 1.f)) : 0.f;
+    float3 specular = spec * lightColor;
+
+    float3 color = (ambient + diffuse) * albedo + specular * material.colorSpecular;
+
+    return float4(color, material.colorDiffuse.w * texColor.w);
 }

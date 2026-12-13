@@ -163,11 +163,6 @@ private:
     GpuResourceManager gpuResourceManager;
     SceneRenderer renderer;
 
-    /// @brief In FrameSync
-    // vk::raii::Fence drawFence = nullptr;
-    // vk::raii::Semaphore presentCompleteSemaphore = nullptr;
-    // vk::raii::CommandBuffer commandBuffer = nullptr;
-
     /// @todo Move to GPU resource manager
     vk::raii::Sampler textureSampler = nullptr;
     
@@ -176,26 +171,11 @@ private:
     FrameSync frameSync;
 
     bool framebufferResized = false;
-    
-//     
-//     void createSyncObjects()
-//     {
-//         presentCompleteSemaphore = vk::raii::Semaphore(vkDevice.getDevice(), vk::SemaphoreCreateInfo());
-//         drawFence                = vk::raii::Fence(vkDevice.getDevice(), {.flags = vk::FenceCreateFlagBits::eSignaled});
-//     }
-// 
-//     void createCommandBuffer()
-//     {
-//         vk::CommandBufferAllocateInfo allocInfo{ 
-//             .commandPool = vkDevice.getCommandPool(), 
-//             .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1
-//         };
-//         commandBuffer = std::move(vk::raii::CommandBuffers(vkDevice.getDevice(), allocInfo).front());
-//     }
 
     void updateUniformBuffer()
     {
-        renderer.updateUniformBuffers(frameSync.getCurrentIndex());
+        renderer.updateUboFrame(frameSync.getCurrentIndex());
+        renderer.updateUboModel(frameSync.getCurrentIndex());
     }
 
     void recordCommandBuffer(uint32_t imageIndex)

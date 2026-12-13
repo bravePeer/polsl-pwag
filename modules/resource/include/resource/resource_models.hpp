@@ -7,7 +7,7 @@
 
 // Cuboid centered at (0,0,0).
 // length -> X axis, height -> Y axis, width -> Z axis.
-// 24 vertices (4 per face) so each face can have its own color (and later normals/UVs).
+// 24 vertices (4 per face) so each face can have its own normal and UVs (sharp edges).
 // Triangles are counter-clockwise when the face is viewed from outside.
 inline ResourceMesh::ResourceMeshData createCube(float length, float width, float height)
 {
@@ -15,12 +15,12 @@ inline ResourceMesh::ResourceMeshData createCube(float length, float width, floa
     const float y = height * 0.5f;
     const float z = width  * 0.5f;
 
-    const glm::vec3 red    {1.0f, 0.0f, 0.0f};
-    const glm::vec3 green  {0.0f, 1.0f, 0.0f};
-    const glm::vec3 blue   {0.0f, 0.0f, 1.0f};
-    const glm::vec3 yellow {1.0f, 1.0f, 0.0f};
-    const glm::vec3 cyan   {0.0f, 1.0f, 1.0f};
-    const glm::vec3 magenta{1.0f, 0.0f, 1.0f};
+    const glm::vec3 front { 0.0f,  0.0f,  1.0f};
+    const glm::vec3 back  { 0.0f,  0.0f, -1.0f};
+    const glm::vec3 left  {-1.0f,  0.0f,  0.0f};
+    const glm::vec3 right { 1.0f,  0.0f,  0.0f};
+    const glm::vec3 top   { 0.0f,  1.0f,  0.0f};
+    const glm::vec3 bottom{ 0.0f, -1.0f,  0.0f};
 
     // Every face lists its vertices as: bottom-left, bottom-right, top-right, top-left
     // (as seen from outside), so each face gets the whole texture.
@@ -33,35 +33,35 @@ inline ResourceMesh::ResourceMeshData createCube(float length, float width, floa
     return ResourceMesh::ResourceMeshData{
         .vertices = {
             // Front (+Z)
-            {{-x, -y,  z}, red, bl},
-            {{ x, -y,  z}, red, br},
-            {{ x,  y,  z}, red, tr},
-            {{-x,  y,  z}, red, tl},
+            {{-x, -y,  z}, front, bl},
+            {{ x, -y,  z}, front, br},
+            {{ x,  y,  z}, front, tr},
+            {{-x,  y,  z}, front, tl},
             // Back (-Z)
-            {{ x, -y, -z}, green, bl},
-            {{-x, -y, -z}, green, br},
-            {{-x,  y, -z}, green, tr},
-            {{ x,  y, -z}, green, tl},
+            {{ x, -y, -z}, back, bl},
+            {{-x, -y, -z}, back, br},
+            {{-x,  y, -z}, back, tr},
+            {{ x,  y, -z}, back, tl},
             // Left (-X)
-            {{-x, -y, -z}, blue, bl},
-            {{-x, -y,  z}, blue, br},
-            {{-x,  y,  z}, blue, tr},
-            {{-x,  y, -z}, blue, tl},
+            {{-x, -y, -z}, left, bl},
+            {{-x, -y,  z}, left, br},
+            {{-x,  y,  z}, left, tr},
+            {{-x,  y, -z}, left, tl},
             // Right (+X)
-            {{ x, -y,  z}, yellow, bl},
-            {{ x, -y, -z}, yellow, br},
-            {{ x,  y, -z}, yellow, tr},
-            {{ x,  y,  z}, yellow, tl},
+            {{ x, -y,  z}, right, bl},
+            {{ x, -y, -z}, right, br},
+            {{ x,  y, -z}, right, tr},
+            {{ x,  y,  z}, right, tl},
             // Top (+Y)
-            {{-x,  y,  z}, cyan, bl},
-            {{ x,  y,  z}, cyan, br},
-            {{ x,  y, -z}, cyan, tr},
-            {{-x,  y, -z}, cyan, tl},
+            {{-x,  y,  z}, top, bl},
+            {{ x,  y,  z}, top, br},
+            {{ x,  y, -z}, top, tr},
+            {{-x,  y, -z}, top, tl},
             // Bottom (-Y)
-            {{-x, -y, -z}, magenta, bl},
-            {{ x, -y, -z}, magenta, br},
-            {{ x, -y,  z}, magenta, tr},
-            {{-x, -y,  z}, magenta, tl},
+            {{-x, -y, -z}, bottom, bl},
+            {{ x, -y, -z}, bottom, br},
+            {{ x, -y,  z}, bottom, tr},
+            {{-x, -y,  z}, bottom, tl},
         },
         .indices = {
              0,  1,  2,   2,  3,  0, // front
@@ -77,8 +77,9 @@ inline ResourceMesh::ResourceMeshData createCube(float length, float width, floa
 // Cone centered at (0,0,0), axis along Y.
 // Base (circle of given radius) at y = -height/2, apex at y = +height/2.
 // segments -> number of sides approximating the circle (min 3).
-// Each side triangle has its own 3 vertices so it can have its own color (flat look, like the cube faces).
-// The base is a triangle fan around a center vertex.
+// Each side triangle has its own 3 vertices. Ring vertices get the smooth side normal at their angle,
+// the apex gets the normal at the middle of its segment (the apex has no single well-defined normal).
+// The base is a triangle fan around a center vertex, with a flat -Y normal (sharp edge at the rim).
 // Triangles are counter-clockwise when viewed from outside.
 inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uint32_t segments = 32)
 {
@@ -88,12 +89,18 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
     const float y = height * 0.5f;
     const float step = 2.0f * std::numbers::pi_v<float> / static_cast<float>(segments);
 
-    const glm::vec3 baseColor{1.0f, 0.0f, 1.0f}; // magenta
+    const glm::vec3 baseNormal{0.0f, -1.0f, 0.0f};
 
     // Point on the ring: angle 0 -> +Z, increasing angle -> towards +X.
     auto ringPoint = [&](uint32_t i, float py) {
         const float a = step * static_cast<float>(i % segments);
         return glm::vec3{radius * std::sin(a), py, radius * std::cos(a)};
+    };
+
+    // Side normal at angle a: perpendicular to the slant line, i.e. (height * dir, radius) normalized,
+    // where dir is the horizontal direction (sin a, 0, cos a).
+    auto sideNormal = [&](float a) {
+        return glm::normalize(glm::vec3{height * std::sin(a), radius, height * std::cos(a)});
     };
 
     // Base UV: the circle inscribed in the texture, as seen from below (+Z at the top of the image).
@@ -109,12 +116,9 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
     // Sides
     for (uint32_t i = 0; i < segments; ++i)
     {
-        const float mid = step * (static_cast<float>(i) + 0.5f);
-        const glm::vec3 color{
-            0.5f + 0.5f * std::cos(mid),
-            0.5f + 0.5f * std::sin(mid),
-            0.5f - 0.5f * std::cos(mid),
-        };
+        const glm::vec3 n0   = sideNormal(step * static_cast<float>(i));
+        const glm::vec3 n1   = sideNormal(step * static_cast<float>(i + 1));
+        const glm::vec3 nMid = sideNormal(step * (static_cast<float>(i) + 0.5f));
 
         // Side UV: texture wrapped around the cone once (u along the circumference,
         // v = 1 at the base, v = 0 at the apex). Not using % so the last segment ends at u = 1.
@@ -123,18 +127,18 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
         const float uMid = (u0 + u1) * 0.5f;
 
         const auto first = static_cast<uint32_t>(data.vertices.size());
-        data.vertices.push_back({ringPoint(i,     -y), color, {u0,   1.0f}});
-        data.vertices.push_back({ringPoint(i + 1, -y), color, {u1,   1.0f}});
-        data.vertices.push_back({{0.0f, y, 0.0f},      color, {uMid, 0.0f}}); // apex
+        data.vertices.push_back({ringPoint(i,     -y), n0,   {u0,   1.0f}});
+        data.vertices.push_back({ringPoint(i + 1, -y), n1,   {u1,   1.0f}});
+        data.vertices.push_back({{0.0f, y, 0.0f},      nMid, {uMid, 0.0f}}); // apex
 
         data.indices.insert(data.indices.end(), {first, first + 1, first + 2});
     }
 
     // Base (-Y)
     const auto center = static_cast<uint32_t>(data.vertices.size());
-    data.vertices.push_back({{0.0f, -y, 0.0f}, baseColor, {0.5f, 0.5f}});
+    data.vertices.push_back({{0.0f, -y, 0.0f}, baseNormal, {0.5f, 0.5f}});
     for (uint32_t i = 0; i < segments; ++i)
-        data.vertices.push_back({ringPoint(i, -y), baseColor, baseUV(i)});
+        data.vertices.push_back({ringPoint(i, -y), baseNormal, baseUV(i)});
 
     for (uint32_t i = 0; i < segments; ++i)
     {
@@ -151,7 +155,7 @@ inline ResourceMesh::ResourceMeshData createCone(float radius, float height, uin
 // slices -> segments around the Y axis (min 3).
 // The seam column is duplicated (slices + 1 vertices per ring) so u can go from 0 to 1
 // without the texture wrapping back across the last segment.
-// Vertex color is derived from the normal (smooth look, handy for debugging).
+// The normal of a sphere vertex is just its direction from the center (smooth shading).
 // Triangles are counter-clockwise when viewed from outside.
 inline ResourceMesh::ResourceMeshData createSphere(float radius, uint32_t slices = 32, uint32_t stacks = 16)
 {
@@ -183,9 +187,7 @@ inline ResourceMesh::ResourceMeshData createSphere(float radius, uint32_t slices
                 std::cos(phi),
                 std::sin(phi) * std::cos(a),
             };
-            const glm::vec3 color = 0.5f + 0.5f * normal;
-
-            data.vertices.push_back({radius * normal, color, {u, v}});
+            data.vertices.push_back({radius * normal, normal, {u, v}});
         }
     }
 

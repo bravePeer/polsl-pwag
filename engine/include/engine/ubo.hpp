@@ -1,18 +1,26 @@
 #pragma once
 #include <glm/glm.hpp>
 
-struct UboCamera
+struct UboFrame
 {
-    glm::mat4 view;
-    glm::mat4 projection;
-    // glm::vec3 position;
-};
-
-struct UniformBufferObject
-{
-    glm::mat4 model;
     glm::mat4 view;
     glm::mat4 proj;
+    glm::vec3 cameraPos;
+};
+
+struct UboModel
+{
+    glm::mat4 model;
+    glm::mat4 normalMatrix;
+};
+
+struct UboLight {
+    glm::vec3 position; 
+    float type; // 0 = point, 1 = directional
+    glm::vec3 color; 
+    float intensity;
+    glm::vec3 direction; 
+    float range;
 };
 
 struct UboMaterial

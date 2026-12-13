@@ -42,11 +42,13 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
     
     auto material = resourceManager.load<ResourceMaterial>("testMaterial", 
         ResourceMaterial::ResourceMaterialData{
-            .colorDiffuse = glm::vec4{0.f, 1.f, 0.f, 1.f}
+            .colorDiffuse = glm::vec4{0.f, 1.f, 0.f, 1.f},
+            .colorSpecular = glm::vec3{.8f, .8f, .8f},
+            .colorShiness = 1.f,
+            .colorAmbient = glm::vec3{0.f, 1.f, 0.f}
         }, 
         textureDefault.get()
     );
-    
 
     auto& camera = scene.createEntity("main_camera");
     camera.addComponent<ComponentCamera>()->setAspectRatio(static_cast<float>(kWidth) / static_cast<float>(kHeight));

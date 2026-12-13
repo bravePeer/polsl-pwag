@@ -30,6 +30,7 @@ public:
     : vkDevice(vkDevice), 
       gpuResourceManager(gpuResourceManager), 
       descriptorManger(vkDevice), 
+      uboStorageFrame(vkDevice, gpuAllocator),
       uboStorageModel(vkDevice, gpuAllocator)
     { }
 
@@ -57,17 +58,19 @@ public:
 
     void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler, vk::Format colorFormat, vk::Format depthFormat)
     {
+        uboStorageFrame.create(1);
         uboStorageModel.create(maxObjects);
-        descriptorManger.createDescriptorSet(uboStorageModel.getBuffer(), gpuResourceManager.getMaterialBuffer(), images, sampler);
+        descriptorManger.createDescriptorSet(uboStorageFrame.getBuffer(), uboStorageModel.getBuffer(), gpuResourceManager.getMaterialBuffer(), images, sampler);
         pipeline.emplace(vkDevice, createPipelineConfig(colorFormat, depthFormat));
     }
 
-    void updateCamera(Entity* entity)
+    void updateCamera(Entity* entityCamera)
     {
-        auto* camera = entity->getComponent<ComponentCamera>();
-        uboCamera.projection = camera->getProjectionMatrix();
-        uboCamera.view = camera->getViewMatrix();
-        // uboCamera.transform = entity->getComponent<ComponentTransform>()->getPosition();
+        auto* camera = entityCamera->getComponent<ComponentCamera>();
+        auto* cameraPos = entityCamera->getComponent<ComponentTransform>();
+        uboFrame.view = camera->getViewMatrix();
+        uboFrame.proj = camera->getProjectionMatrix();
+        uboFrame.cameraPos = cameraPos->getWorldPosition(); 
     }
 
     void addEntities(const std::vector<Entity*>& entitiesToRender)
@@ -103,14 +106,18 @@ public:
         });
     }
 
-    void updateUniformBuffers(uint32_t frame)
+    void updateUboFrame(uint32_t frame)
+    {
+        uboStorageFrame.write(frame, 0, uboFrame);
+    }
+
+    void updateUboModel(uint32_t frame)
     {
         for(uint32_t i = 0; i < drawItems.size(); i++)
         {
-            UniformBufferObject ubo = {
+            UboModel ubo = {
                 .model = drawItems[i].transform->getWorldTransform(),
-                .view = uboCamera.view,
-                .proj = uboCamera.projection
+                .normalMatrix = drawItems[i].transform->getNormalMatrix()
             };
             uboStorageModel.write(frame, drawItems[i].objectIndex, ubo);
         }
@@ -134,7 +141,15 @@ public:
         /// Load all verticies and indicies
         commandBuffer.bindVertexBuffers(0, *veticesBuffer.buffer, {0});
         commandBuffer.bindIndexBuffer(*indicesBuffer.buffer, 0, vk::IndexType::eUint32);
-        
+
+        commandBuffer.bindDescriptorSets(
+            vk::PipelineBindPoint::eGraphics,
+            pipeline->getPipelineLayout(), 
+            0,
+            *descriptorManger.getUboFrameDescriptorSet(), 
+            uboStorageFrame.offset(frame, 0)
+        );
+
         vk::raii::DescriptorSet* lastTextureSet = nullptr;
 
         for(uint32_t i = 0; i < drawItems.size(); i++)
@@ -169,8 +184,8 @@ public:
             commandBuffer.bindDescriptorSets(
                 vk::PipelineBindPoint::eGraphics,
                 pipeline->getPipelineLayout(), 
-                0,
-                *descriptorManger.getUboDescriptorSets(), 
+                2,
+                *descriptorManger.getUboModelDescriptorSet(), 
                 uboStorageModel.offset(frame, drawItems[i].objectIndex)
             );
 
@@ -184,7 +199,7 @@ public:
         }
     }
 
-    const std::array<vk::DescriptorSetLayout, 2>& getDescriptorSetLayouts()
+    const std::array<vk::DescriptorSetLayout, 3>& getDescriptorSetLayouts()
     {
         return descriptorManger.getDescriptorSetLayouts();
     }
@@ -195,10 +210,11 @@ private:
     DescriptorManager descriptorManger;
     std::optional<GraphicsPipeline> pipeline;
     
+    UniformStorage<UboFrame> uboStorageFrame;
+    UniformStorage<UboModel> uboStorageModel;
+    
+    UboFrame uboFrame;
     std::vector<DrawItem> drawItems;
-    UniformStorage<UniformBufferObject> uboStorageModel;
-    /// @brief Add as diffrent ubo, for now is simple storage
-    UboCamera uboCamera;
 
     GraphicsPipelineConfig createPipelineConfig(vk::Format colorFormat, vk::Format depthFormat)
     {

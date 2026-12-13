@@ -193,9 +193,7 @@ private:
                     
                     Vertex vertex = {
                         .pos = positions.at(position),
-                        /// @todo Add normal
-                        // .normal = normals.at(normal),
-                        .color = {1.f, 0.f, 0.5f},
+                        .normal = normals.at(normal),
                         .texCoord = uvs.at(uv)
                     };
                     
