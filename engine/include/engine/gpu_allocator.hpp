@@ -9,8 +9,14 @@ public:
     : vkDevice(vkDevice)
     { }
 
-    void createBuffer(GpuBuffer& buffer, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
+    /// @brief 
+    /// @param [out] buffer
+    /// @param [in] bufferSize 
+    /// @param [in] usage 
+    /// @param [in] properties 
+    void createBuffer(GpuBuffer& buffer, std::size_t bufferSize, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties)
     {
+        buffer.size = bufferSize;
         vk::BufferCreateInfo bufferInfo{
             .size = buffer.size, 
             .usage = usage, 

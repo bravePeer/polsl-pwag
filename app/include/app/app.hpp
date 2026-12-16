@@ -132,6 +132,8 @@ private:
 
     void render()
     {
+        std::vector<Entity*> lightEntities = culling.getVisibleLights(scene);
+        vkEngine.addLightEntities(lightEntities);
         std::vector<Entity*> visibleEntities = culling.getVisibleEntities(scene);
         vkEngine.addEntitiesToDraw(visibleEntities);
         vkEngine.drawFrame();

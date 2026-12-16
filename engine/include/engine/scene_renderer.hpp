@@ -11,11 +11,12 @@
 #include "engine/descriptor_manager.hpp"
 #include "component/component_transform.hpp"
 #include "component/component_camera.hpp"
-#include "engine/uniform_storage.hpp"
+#include "engine/gpu_storage.hpp"
 #include "engine/graphics_pipeline.hpp"
 #include "engine/vertex_layout.hpp"
 #include <optional>
 #include <array>
+#include "component/component_light.hpp"
 
 struct PushConstant
 {
@@ -31,6 +32,7 @@ public:
       gpuResourceManager(gpuResourceManager), 
       descriptorManger(vkDevice), 
       uboStorageFrame(vkDevice, gpuAllocator),
+      uboStorageLight(vkDevice, gpuAllocator),
       uboStorageModel(vkDevice, gpuAllocator)
     { }
 
@@ -59,8 +61,16 @@ public:
     void init(uint32_t maxObjects, const std::vector<GpuImage>& images, vk::raii::Sampler& sampler, vk::Format colorFormat, vk::Format depthFormat)
     {
         uboStorageFrame.create(1);
+        uboStorageLight.create(kMaxLights);
         uboStorageModel.create(maxObjects);
-        descriptorManger.createDescriptorSet(uboStorageFrame.getBuffer(), uboStorageModel.getBuffer(), gpuResourceManager.getMaterialBuffer(), images, sampler);
+        descriptorManger.createDescriptorSet(
+            uboStorageFrame.getBuffer(), 
+            uboStorageLight.getBuffer(), 
+            gpuResourceManager.getMaterialBuffer(), 
+            uboStorageModel.getBuffer(), 
+            images, 
+            sampler
+        );
         pipeline.emplace(vkDevice, createPipelineConfig(colorFormat, depthFormat));
     }
 
@@ -71,6 +81,40 @@ public:
         uboFrame.view = camera->getViewMatrix();
         uboFrame.proj = camera->getProjectionMatrix();
         uboFrame.cameraPos = cameraPos->getWorldPosition(); 
+    }
+
+    void updateSun(glm::vec3 position, glm::vec3 color, glm::vec3 direction, float intensity, float ambientStrngth)
+    {
+        uboFrame.sunPosition = position;
+        uboFrame.sunIntensity = intensity;
+        uboFrame.sunColor = color;
+        uboFrame.ambientStrength = ambientStrngth;
+        uboFrame.sunDirection = direction;
+    }
+
+    void addLightEntities(const std::span<Entity*> entitiesWithLight)
+    {
+        lights.clear();
+        for(uint32_t i = 0; i < entitiesWithLight.size(); i++)
+        {
+            if(lights.size() == kMaxLights)
+            {
+                break;
+            }
+            const auto& entity = entitiesWithLight[i];
+            const auto& light = entity->getComponent<ComponentLight>();
+            const auto& transform = entity->getComponent<ComponentTransform>();
+
+            lights.push_back(UboLight{
+                .position = transform->getWorldPosition(),
+                .type = static_cast<UboLightType>(light->getLightType()),
+                .color = light->getColor(),
+                .intensity = light->getIntensity(),
+                .direction = transform->getWorldRotation() * light->getDirection(),
+                .range = light->getRange()
+            });
+        }
+        uboFrame.lightCount = static_cast<uint32_t>(lights.size());
     }
 
     void addEntities(const std::vector<Entity*>& entitiesToRender)
@@ -111,6 +155,11 @@ public:
         uboStorageFrame.write(frame, 0, uboFrame);
     }
 
+    void updateUboLights(uint32_t frame)
+    {
+        uboStorageLight.write(frame, 0, lights);
+    }
+
     void updateUboModel(uint32_t frame)
     {
         for(uint32_t i = 0; i < drawItems.size(); i++)
@@ -142,12 +191,17 @@ public:
         commandBuffer.bindVertexBuffers(0, *veticesBuffer.buffer, {0});
         commandBuffer.bindIndexBuffer(*indicesBuffer.buffer, 0, vk::IndexType::eUint32);
 
+        std::array<uint32_t, 2> offsets{
+            uboStorageFrame.offset(frame, 0),
+            uboStorageLight.offset(frame, 0),
+        };
+
         commandBuffer.bindDescriptorSets(
             vk::PipelineBindPoint::eGraphics,
             pipeline->getPipelineLayout(), 
             0,
             *descriptorManger.getUboFrameDescriptorSet(), 
-            uboStorageFrame.offset(frame, 0)
+            offsets
         );
 
         vk::raii::DescriptorSet* lastTextureSet = nullptr;
@@ -210,11 +264,13 @@ private:
     DescriptorManager descriptorManger;
     std::optional<GraphicsPipeline> pipeline;
     
-    UniformStorage<UboFrame> uboStorageFrame;
-    UniformStorage<UboModel> uboStorageModel;
+    GpuUniformStorage<UboFrame> uboStorageFrame;
+    GpuShaderStorage<UboLight> uboStorageLight;
+    GpuUniformStorage<UboModel> uboStorageModel;
     
     UboFrame uboFrame;
     std::vector<DrawItem> drawItems;
+    std::vector<UboLight> lights;
 
     GraphicsPipelineConfig createPipelineConfig(vk::Format colorFormat, vk::Format depthFormat)
     {

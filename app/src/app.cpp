@@ -4,6 +4,7 @@
 #include "component/component_movement.hpp"
 #include "component/component_any.hpp"
 #include "component/component_mesh_renderer.hpp"
+#include "component/component_light.hpp"
 #include "resource/resource_material.hpp"
 #include "resource/parser/parser_obj.hpp"
 #include "physics/physics_engine.hpp"
@@ -103,6 +104,29 @@ void loadScene(ResourceManager& resourceManager, Scene& scene, PhysicsEngine& ph
         const float angle = 3.141f * deltaTime / 2;
         transform->rotate(angle, glm::vec3(1.f, 1.f, 1.f));
     });
+
+    {
+        auto& light = scene.createEntity();
+        light.addComponent<ComponentLight>(
+            LightType::Point,
+            glm::vec3{1.f, 1.f, 1.f},
+            glm::vec3{0.f, -1.f, 0.f},
+            5.f,
+            20.f
+        );
+        light.addComponent<ComponentTransform>()->setPosition({3.f, 1.f, -5.5f});
+    }
+    {
+        auto& light = scene.createEntity();
+        light.addComponent<ComponentLight>(
+            LightType::Spotlight,
+            glm::vec3{1.f, 1.f, 0.6f},
+            glm::vec3{0.f, -1.f, 0.f},
+            10.f,
+            20.f
+        );
+        light.addComponent<ComponentTransform>()->setPosition({0.f, 4.f, -10.5f});
+    }
 }
 
 void App::init()
@@ -119,4 +143,12 @@ void App::init()
     vkEngine.initBuffers(scene.getEntities());
 
     scene.initialize();
+
+    vkEngine.updateSun(
+        glm::vec3{5.f, 5.f, -15.f},
+        glm::vec3{.9f, .9f, .9f},
+        glm::vec3{0.f, -1.f, 0.f},
+        0.7f,
+        0.1f
+    );
 }

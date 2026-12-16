@@ -3,6 +3,7 @@
 #include "component/component_camera.hpp"
 #include "component/component_mesh_renderer.hpp"
 #include "component/component_transform.hpp"
+#include "component/component_light.hpp"
 #include "component/scene.hpp"
 #include "component/entity.hpp"
 
@@ -19,13 +20,44 @@ public:
 
         camera = newCamera;
     }
+    
+    std::vector<Entity*> getVisibleLights(Scene& scene)
+    {
+        const auto& sceneEntities = scene.getEntities();
+        std::vector<Entity*> ret;
+
+        for(const auto& entity : sceneEntities)
+        {
+            if(!entity->isActive())
+            {
+                continue;
+            }
+
+            /// Nothing to render
+            if(!entity->getComponent<ComponentLight>())
+            {
+                continue;
+            }
+
+            /// Transform is needed for rendering
+            if(!entity->getComponent<ComponentTransform>())
+            {
+                continue;
+            }
+
+            /// If is visible
+            /// Checking sphere
+        }
+
+        return ret;
+    }
 
     std::vector<Entity*> getVisibleEntities(Scene& scene)
     {
-        auto& sceneEntities = scene.getEntities();
+        const auto& sceneEntities = scene.getEntities();
         std::vector<Entity*> ret;
 
-        for(auto& entity : sceneEntities)
+        for(const auto& entity : sceneEntities)
         {
             if(!entity->isActive())
             {

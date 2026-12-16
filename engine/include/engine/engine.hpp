@@ -40,14 +40,31 @@ public:
         renderer.updateCamera(entity);
     }
    
+    void updateSun(glm::vec3 position, glm::vec3 color, glm::vec3 direction, float intensity, float ambientStrngth)
+    {
+        renderer.updateSun(position, color, direction, intensity, ambientStrngth);
+    }
+
+    void addLightEntities(const std::span<Entity*> entitiesWithLight)
+    {
+        renderer.addLightEntities(entitiesWithLight);
+    }
+
     void addEntitiesToDraw(std::vector<Entity*> entitiesToRender)
     {
         renderer.addEntities(entitiesToRender);
     }
 
     void initBuffers(std::vector<std::unique_ptr<Entity>>& entities)
-    {        
-        renderer.init(entities.size(), gpuResourceManager.getTextureImage(), textureSampler, swapchain.getFormat(), depthTarget.getFormat());
+    {
+        uint32_t lightsCount = 0;     
+        renderer.init(
+            entities.size(),
+            gpuResourceManager.getTextureImage(), 
+            textureSampler, 
+            swapchain.getFormat(), 
+            depthTarget.getFormat()
+        );
     }
 
     void loadMeshes(std::vector<ResourceMesh*>& meshes)
@@ -175,6 +192,7 @@ private:
     void updateUniformBuffer()
     {
         renderer.updateUboFrame(frameSync.getCurrentIndex());
+        renderer.updateUboLights(frameSync.getCurrentIndex());
         renderer.updateUboModel(frameSync.getCurrentIndex());
     }
 

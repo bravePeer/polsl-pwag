@@ -18,11 +18,11 @@ public:
     : vkDevice(vkDevice)
     { }
 
-    void createDescriptorSet(const GpuBuffer& frameBuffer, const GpuBuffer& modelBuffer, const GpuBuffer& materialBuffer, const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
+    void createDescriptorSet(const GpuBuffer& frameBuffer, const GpuBuffer& lightBuffer, const GpuBuffer& materialBuffer, const GpuBuffer& modelBuffer, const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
     {
         createDescriptorSetLayout();
         createDescriptorPool(static_cast<uint32_t>(images.size()));
-        allocateUboSet(frameBuffer, modelBuffer, materialBuffer);
+        allocateUboSet(frameBuffer, lightBuffer, materialBuffer, modelBuffer);
         allocateTextureSets(images, sampler);
         setLayouts = {frameDescriptorSetLayout, textureDescriptorSetLayout, modelDescriptorSetLayout};
     }
@@ -62,7 +62,7 @@ private:
     void createDescriptorSetLayout()
     {
         /// Frame, set 0
-        std::array<vk::DescriptorSetLayoutBinding, 2> frameBindings = {{
+        std::array<vk::DescriptorSetLayoutBinding, 3> frameBindings = {{
             { /* FrameUbo */
                 .binding = 0,
                 .descriptorType = vk::DescriptorType::eUniformBufferDynamic, 
@@ -72,6 +72,12 @@ private:
             {  /* MaterialUbo */
                 .binding = 1,
                 .descriptorType = vk::DescriptorType::eStorageBuffer,
+                .descriptorCount = 1,
+                .stageFlags = vk::ShaderStageFlagBits::eFragment
+            },
+            { /* LightUbo */
+                .binding = 2,
+                .descriptorType = vk::DescriptorType::eStorageBufferDynamic,
                 .descriptorCount = 1,
                 .stageFlags = vk::ShaderStageFlagBits::eFragment
             }
@@ -115,16 +121,20 @@ private:
 
     void createDescriptorPool(uint32_t textureViewsCount)
     {
-        std::array<vk::DescriptorPoolSize, 3> poolSize = {{
-            {
+        std::array<vk::DescriptorPoolSize, 4> poolSize = {{
+            { /* UboFrame + UboModel */
                 .type = vk::DescriptorType::eUniformBufferDynamic,  
                 .descriptorCount = 2
             },
-            {
+            { /* UboMaterial */
                 .type = vk::DescriptorType::eStorageBuffer,
                 .descriptorCount = 1
             },
-            {
+            { /* UboLight */
+                .type = vk::DescriptorType::eStorageBufferDynamic,
+                .descriptorCount = 1
+            },
+            { /* Texture */
                 .type = vk::DescriptorType::eCombinedImageSampler,
                 .descriptorCount = std::max(textureViewsCount, 1u)
             }
@@ -138,7 +148,7 @@ private:
         descriptorPool = vk::raii::DescriptorPool(vkDevice.getDevice(), poolInfo);
     }
 
-    void allocateUboSet(const GpuBuffer& frameBuffer, const GpuBuffer& modelBuffer, const GpuBuffer& materialBuffer)
+    void allocateUboSet(const GpuBuffer& frameBuffer, const GpuBuffer& lightBuffer, const GpuBuffer& materialBuffer, const GpuBuffer& modelBuffer)
     {
         std::array<const vk::DescriptorSetLayout, 2> uboSetLayouts{
             (*frameDescriptorSetLayout),
@@ -150,7 +160,7 @@ private:
             .descriptorSetCount = static_cast<uint32_t>(uboSetLayouts.size()),
             .pSetLayouts = uboSetLayouts.data()
         };
-        auto uboDescriptorSets = std::move(vkDevice.getDevice().allocateDescriptorSets(allocInfo));
+        auto uboDescriptorSets = vkDevice.getDevice().allocateDescriptorSets(allocInfo);
         uboFrameDescriptorSet = std::move(uboDescriptorSets[0]);
         uboModelDescriptorSet = std::move(uboDescriptorSets[1]);
 
@@ -159,7 +169,7 @@ private:
             .offset = 0, 
             .range = sizeof(UboFrame)
         };
-        vk::WriteDescriptorSet descriptorWrite{
+        vk::WriteDescriptorSet frameDescriptorWrite{
             .dstSet          = uboFrameDescriptorSet,
             .dstBinding      = 0,
             .dstArrayElement = 0,
@@ -182,6 +192,20 @@ private:
             .pBufferInfo     = &materialBufferInfo
         };
 
+        vk::DescriptorBufferInfo lightBufferInfo{
+            .buffer = lightBuffer.buffer,
+            .offset = 0, 
+            .range = sizeof(UboLight) * kMaxLights
+        };
+        vk::WriteDescriptorSet lightDescriptorWrite{
+            .dstSet          = uboFrameDescriptorSet,
+            .dstBinding      = 2,
+            .dstArrayElement = 0,
+            .descriptorCount = 1,
+            .descriptorType  = vk::DescriptorType::eStorageBufferDynamic,
+            .pBufferInfo     = &lightBufferInfo
+        };
+
         vk::DescriptorBufferInfo modelBufferInfo{
             .buffer = modelBuffer.buffer,
             .offset = 0,
@@ -196,7 +220,12 @@ private:
             .pBufferInfo     = &modelBufferInfo
         };
 
-        vkDevice.getDevice().updateDescriptorSets({descriptorWrite, materialDescriptorWrite, modelDescriptorWrite}, {});
+        vkDevice.getDevice().updateDescriptorSets({
+            frameDescriptorWrite, 
+            materialDescriptorWrite,
+            lightDescriptorWrite,
+            modelDescriptorWrite
+        }, {});
     }
 
     void allocateTextureSets(const std::vector<GpuImage>& images, const vk::raii::Sampler& sampler)
