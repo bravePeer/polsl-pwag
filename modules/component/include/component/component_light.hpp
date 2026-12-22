@@ -41,6 +41,11 @@ public:
         return intensity;
     }
 
+    void setIntensity(float newIntensity)
+    {
+        intensity = newIntensity;
+    }
+
 private:
     LightType lightType;
     glm::vec3 color;

@@ -45,6 +45,7 @@ public:
                 continue;
             }
 
+            ret.push_back(entity.get());
             /// If is visible
             /// Checking sphere
         }

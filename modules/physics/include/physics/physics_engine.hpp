@@ -5,6 +5,7 @@
 #include "logger/logger_log_module.hpp"
 #include "event/event_bus.hpp"
 #include <vector>
+#include <span>
 
 inline constexpr LogModule logPhysicsEngine{"PhysicsEngine"};
 
@@ -15,6 +16,8 @@ class PhysicsEngine
 {
 public:
     void addEntity(Entity& entity);
+
+    void addEntities(std::span<std::unique_ptr<Entity>> entities);
 
     /// @brief Removes entity from physics. Call before destroying the entity.
     /// @warning Do not destroy entities inside onEvent of collision events,

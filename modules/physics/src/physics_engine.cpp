@@ -10,17 +10,24 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
+#include <span>
 
 void PhysicsEngine::addEntity(Entity& entity)
 {
+    auto collider = entity.getComponent<ComponentCollider>();
+    auto rigidbody = entity.getComponent<ComponentRigidbody>();
+
+    if(!(collider || rigidbody))
+    {
+        return;
+    }
+
     auto transform = entity.getComponent<ComponentTransform>();
     if(!transform)
     {
         throw std::runtime_error("Entity must have transform component");
     }
 
-    auto collider = entity.getComponent<ComponentCollider>();
-    auto rigidbody = entity.getComponent<ComponentRigidbody>();
 
     PhysicsObject object{
         .entity = &entity,
@@ -41,6 +48,15 @@ void PhysicsEngine::addEntity(Entity& entity)
         entitiesRigidbody.push_back(object);
     }
 }
+
+void PhysicsEngine::addEntities(std::span<std::unique_ptr<Entity>> entities)
+{
+    for(const auto& entity : entities)
+    {
+        addEntity(*entity);
+    }
+}
+
 
 void PhysicsEngine::removeEntity(const Entity& entity)
 {

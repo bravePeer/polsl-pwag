@@ -143,7 +143,7 @@ private:
     double mousePosLastX;
     double mousePosLastY;
 
-    float speed = 5.f;
+    float speed = 20.f;
     float rotationSpeed = 1.f;
 
 };

@@ -57,7 +57,6 @@ public:
 
     void initBuffers(std::vector<std::unique_ptr<Entity>>& entities)
     {
-        uint32_t lightsCount = 0;     
         renderer.init(
             entities.size(),
             gpuResourceManager.getTextureImage(), 

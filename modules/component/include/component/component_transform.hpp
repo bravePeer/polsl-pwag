@@ -6,6 +6,26 @@
 class ComponentTransform : public Component
 {
 public:
+    void setLocalTransform(glm::mat4 newTransform)
+    {
+        position = glm::vec3(newTransform[3]);
+
+        glm::vec3 col0 = glm::vec3(newTransform[0]);
+        glm::vec3 col1 = glm::vec3(newTransform[1]);
+        glm::vec3 col2 = glm::vec3(newTransform[2]);
+        scale = glm::vec3(glm::length(col0), glm::length(col1), glm::length(col2));
+
+        if(glm::determinant(glm::mat3(col0, col1, col2)) < 0.f)
+        {
+            scale.x = -scale.x;
+        }
+
+        glm::mat3 rotationMatrix(col0 / scale.x, col1 / scale.y, col2 / scale.z);
+        rotation = glm::normalize(glm::quat_cast(rotationMatrix));
+
+        dirty = true;
+    }
+
     void setPosition(glm::vec3 newPosition)
     {
         position = newPosition;
