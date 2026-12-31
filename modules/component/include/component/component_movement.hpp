@@ -138,12 +138,11 @@ private:
     bool moveRight = false;
 
     bool mouseValid = false;
-    double mousePosX;
-    double mousePosY;
-    double mousePosLastX;
-    double mousePosLastY;
+    double mousePosX = 0.;
+    double mousePosY = 0.;
+    double mousePosLastX = 0.;
+    double mousePosLastY = 0.;
 
     float speed = 20.f;
     float rotationSpeed = 1.f;
-
 };

@@ -3,9 +3,23 @@
 Usage:
     blender -b airport.blend --python generate_airport.py
 
-Builds one mesh object "Airport" with flat-colored LP_* materials,
-saves the .blend and exports out/airport.obj (+ .mtl) triangulated,
-with UVs and normals (format required by engine's parser_obj.hpp).
+Builds separate mesh objects (Grass, Runway, Taxiway, Apron, Terminal,
+JetBridge, ControlTower, Hangar, FuelTank_XX, Windsock, RunwayLight_XX (XX from 00),
+Tree_XX) in collection
+"Airport", with flat-colored LP_* materials. Each object's origin sits at
+the center of its base. Saves the .blend and exports, triangulated with UVs
+and normals (format required by engine's parser_obj.hpp):
+  * out/parts/<Model>.obj (+ .mtl) - one file per UNIQUE model (all runway
+    lights share RunwayLight.obj, tanks FuelTank.obj, trees Tree_<A..>.obj),
+    vertices in the model's local space (origin = center of its base),
+  * out/airport_layout.txt         - header "version0" + "name id x y z path",
+    then one line per object:
+        <name> <id> <x> <y> <z> <path>
+    name = object name without number (RunwayLight, Tree, Terminal...),
+    id = instance number from 0 (0 for single objects),
+    position in engine space (OBJ axes: Y up, X right, -Z = Blender +Y),
+    path = PATH_PREFIX + "parts/<Model>.obj",
+  * out/airport.obj (+ .mtl)       - all objects in one file, world space.
 Units: meters, Blender Z-up, runway centered at origin along X axis.
 
 No geometry overlaps:
@@ -65,6 +79,21 @@ def make_material(name, color, roughness, metallic):
 # Geometry helpers (all faces get correct outward winding)
 # --------------------------------------------------------------------------
 bm = bmesh.new()
+PART = bm.faces.layers.int.new("part")   # index into PARTS for every face
+PARTS = []
+MODELS = []          # MODELS[i]: shared model (exported file) of PARTS[i]
+
+# Prefix of paths written to airport_layout.txt (relative to the engine's
+# working directory, same convention as app.cpp)
+PATH_PREFIX = "../assets/models/airport/out/"
+
+
+def part(name, model=None):
+    """All faces created from now on belong to object `name`. Objects with
+    the same `model` have identical local geometry and share one file."""
+    PARTS.append(name)
+    MODELS.append(model or name)
+    return len(PARTS) - 1
 
 
 def face(points, mat, outward):
@@ -75,6 +104,7 @@ def face(points, mat, outward):
         f.normal_flip()
     f.material_index = M[mat]
     f.smooth = False
+    f[PART] = len(PARTS) - 1
     return f
 
 
@@ -166,10 +196,11 @@ def frustum(matrix, r0, r1, h, segs, mat, cap0=True, cap1=True):
 # --------------------------------------------------------------------------
 # Ground: one planar mesh partitioned by axis-aligned rectangles
 # --------------------------------------------------------------------------
-def build_ground(rects, bounds):
-    """rects: [(x0, x1, y0, y1, mat_or_None)], later entries win.
+def build_ground(rects, bounds, default_part):
+    """rects: [(x0, x1, y0, y1, mat_or_None, part)], later entries win.
     None = hole (building footprint). Builds a grid from all rectangle edges,
-    assigns each cell a material, then merges coplanar same-material cells."""
+    assigns each cell a material and part (object), then merges coplanar
+    cells of the same material and part."""
     gx0, gx1, gy0, gy1 = bounds
     xs = sorted({gx0, gx1, *[c for r in rects for c in r[0:2] if gx0 < c < gx1]})
     ys = sorted({gy0, gy1, *[c for r in rects for c in r[2:4] if gy0 < c < gy1]})
@@ -185,21 +216,27 @@ def build_ground(rects, bounds):
         cx = (xs[i] + xs[i + 1]) / 2
         for j in range(len(ys) - 1):
             cy = (ys[j] + ys[j + 1]) / 2
-            mat = "LP_Grass"
-            for x0, x1, y0, y1, m in rects:
+            mat, prt = "LP_Grass", default_part
+            for x0, x1, y0, y1, m, p in rects:
                 if x0 < cx < x1 and y0 < cy < y1:
-                    mat = m
+                    mat, prt = m, p
             if mat is None:
                 continue
             f = bm.faces.new((vert(i, j), vert(i + 1, j), vert(i + 1, j + 1), vert(i, j + 1)))
             f.material_index = M[mat]
             f.smooth = False
+            f[PART] = prt
             f.normal_update()                 # dissolve_limit needs normals
             faces.append(f)
     edges = list({e for f in faces for e in f.edges})
     verts = list({v for f in faces for v in f.verts})
+    # Seams on borders between parts keep dissolve from merging across them
+    for e in edges:
+        e.seam = len({f[PART] for f in e.link_faces}) > 1
     bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=verts, edges=edges,
-                             delimit={"MATERIAL"})
+                             delimit={"MATERIAL", "SEAM"})
+    for e in bm.edges:
+        e.seam = False
 
 
 def zip_loops(outer, inner, cx, cy, mat, normal):
@@ -281,6 +318,13 @@ TOWER = (58.0, -66.0, 1.8, 8, math.pi / 8)               # x, y, base r, segs, r
 TANKS = [(-56.0, -64.0), (-50.0, -64.0)]
 TANK_R, TANK_SEGS = 2.2, 8
 TREE_SEGS = 6
+# Tree models (scale, rotation); every tree is one of them so trees can share
+# files (layout carries position only, no per-instance scale/rotation)
+TREE_VARIANTS = [(0.85, 0.0), (1.05, 0.5), (1.2, 1.0), (1.4, 1.5)]
+
+
+def tree_variant_name(v):
+    return f"Tree_{chr(ord('A') + v)}"
 
 
 def tree_layout():
@@ -294,10 +338,11 @@ def tree_layout():
             continue
         if -70 < x < -54 and 8 < y < 20:        # windsock
             continue
-        s = rng.uniform(0.8, 1.4)
-        if any(math.hypot(x - px, y - py) < 1.6 * (s + ps) + 0.5 for px, py, ps, _ in placed):
+        v = rng.randrange(len(TREE_VARIANTS))
+        s, rot = TREE_VARIANTS[v]
+        if any(math.hypot(x - px, y - py) < 1.6 * (s + ps) + 0.5 for px, py, ps, _, _ in placed):
             continue                            # crowns must not intersect
-        placed.append((x, y, s, rng.uniform(0, math.pi)))
+        placed.append((x, y, s, rot, v))
     return placed
 
 
@@ -310,7 +355,7 @@ def round_footprints():
     yield tx, ty, tr + 0.8, ring_xy(tx, ty, tr, tsegs, trot)
     for fx, fy in TANKS:
         yield fx, fy, TANK_R + 0.6, ring_xy(fx, fy, TANK_R, TANK_SEGS, 0.0)
-    for x, y, s, rot in TREES:
+    for x, y, s, rot, _ in TREES:
         yield x, y, 0.25 * s + 0.6, ring_xy(x, y, 0.25 * s, TREE_SEGS, rot)
 
 
@@ -321,13 +366,24 @@ def light_positions():
 
 
 def ground():
+    # Ground objects; Grass is registered last so it stays the current part
+    # for round_hole_fill()
+    runway, taxiway, apron = part("Runway"), part("Taxiway"), part("Apron")
+    grass = part("Grass")
     r = []
-    add = lambda x0, x1, y0, y1, m: r.append((min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1), m))
+    cur = [None]                              # part of the following rects
+    add = lambda x0, x1, y0, y1, m: r.append((min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1),
+                                              m, cur[0] if m else grass))
 
     # Paved areas
+    cur[0] = runway
     add(-RW_HALF_LEN, RW_HALF_LEN, -RW_HALF_W, RW_HALF_W, "LP_Asphalt")
+    cur[0] = taxiway
     add(16, 24, -25, -RW_HALF_W, "LP_Asphalt")
+    cur[0] = apron
     add(-48, 62, -56, -25, "LP_Concrete")
+
+    cur[0] = runway
 
     # Runway markings
     for s in (-1, 1):
@@ -344,9 +400,11 @@ def ground():
         add(-RW_HALF_LEN + 1, RW_HALF_LEN - 1, y, y + 0.3, "LP_Marking")
 
     # Taxiway / apron markings
+    cur[0] = taxiway
     add(19.85, 20.15, -25, -RW_HALF_W, "LP_Yellow")
     add(16.5, 23.5, -11.0, -10.6, "LP_Yellow")
     add(16.5, 23.5, -10.2, -9.8, "LP_Yellow")
+    cur[0] = apron
     add(-30, 50, -26.85, -26.55, "LP_Yellow")
     for sx in (20, 35, 50):
         add(sx - 0.15, sx + 0.15, -52, -26.55, "LP_Yellow")
@@ -364,7 +422,7 @@ def ground():
     for cx, cy, half, _ in footprints:
         add(cx - half, cx + half, cy - half, cy + half, None)
 
-    build_ground(r, (-120, 120, -90, 70))
+    build_ground(r, (-120, 120, -90, 70), grass)
     for cx, cy, half, poly in footprints:
         round_hole_fill(cx, cy, half, poly)
 
@@ -399,6 +457,7 @@ def terminal():
     wall((0, 0, 6.0), (1, 0, 0), (0, 1, 0), [TX0 - 1, TX0, TX1, TX1 + 1],
          [TY0 - 1, TY0, TY1, TY1 + 1.5], lambda u, v: "LP_Roof", (0, 0, -1))
 
+    part("JetBridge")
     # Jet bridge: plugs into the wall opening (no face at the wall),
     # underside has an opening where the pillar meets it
     bx0, bx1 = TX0 + bridge_u[0], TX0 + bridge_u[1]
@@ -438,7 +497,8 @@ def hangar():
 
 
 def fuel_tanks():
-    for fx, fy in TANKS:
+    for k, (fx, fy) in enumerate(TANKS):
+        part(f"FuelTank_{k:02d}", "FuelTank")
         lathe(fx, fy, [(TANK_R, 0.0), (TANK_R, 4.0), (0.6, 4.8), (0.6, 4.9)],
               ["LP_Wall", "LP_Metal", "LP_Metal"], TANK_SEGS, cap_mat="LP_Metal")
 
@@ -454,12 +514,14 @@ def windsock():
 
 
 def runway_lights():
-    for lx, ly in light_positions():
+    for k, (lx, ly) in enumerate(light_positions()):
+        part(f"RunwayLight_{k:02d}", "RunwayLight")
         box(lx - LIGHT_H, lx + LIGHT_H, ly - LIGHT_H, ly + LIGHT_H, 0.0, 0.35, "LP_Light")
 
 
 def trees():
-    for x, y, s, rot in TREES:
+    for k, (x, y, s, rot, v) in enumerate(TREES):
+        part(f"Tree_{k:02d}", tree_variant_name(v))
         lathe(x, y,
               [(0.25 * s, 0.0), (0.25 * s, 1.2 * s), (1.6 * s, 1.2 * s), (1.0 * s, 2.8 * s),
                (1.2 * s, 2.8 * s), (0.0, 5.0 * s)],
@@ -478,51 +540,63 @@ def planar_uvs(bm_, scale=0.1):
             loop[uv].uv = (co[u_i] * scale, co[v_i] * scale)
 
 
-def main():
-    ground()
-    terminal()
-    control_tower()
-    hangar()
-    fuel_tanks()
-    windsock()
-    runway_lights()
-    trees()
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-    fix_t_junctions()
-    bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="BEAUTY", ngon_method="BEAUTY")
-    planar_uvs(bm)
+def build_object(index, name, coll, materials):
+    """Copies the faces of one part into its own mesh object, keeping only
+    the materials it uses (parser_obj.hpp requires every material in the
+    .mtl to be referenced). Origin = center of the part's base."""
+    b = bm.copy()
+    lay = b.faces.layers.int["part"]
+    bmesh.ops.delete(b, geom=[f for f in b.faces if f[lay] != index], context="FACES")
+    bmesh.ops.delete(b, geom=[v for v in b.verts if not v.link_faces], context="VERTS")
+    b.faces.layers.int.remove(lay)
 
-    # Replace previous result if re-run
-    old = bpy.data.objects.get("Airport")
-    if old:
-        bpy.data.objects.remove(old, do_unlink=True)
-    old_mesh = bpy.data.meshes.get("Airport")
-    if old_mesh:
-        bpy.data.meshes.remove(old_mesh)
-    for o in list(bpy.data.objects):
-        o.select_set(False)
+    used = sorted({f.material_index for f in b.faces})
+    remap = {old: new for new, old in enumerate(used)}
+    for f in b.faces:
+        f.material_index = remap[f.material_index]
 
-    mesh = bpy.data.meshes.new("Airport")
-    bm.to_mesh(mesh)
-    bm.free()
-    for name in MAT_NAMES:
-        color, rough, metal = MATERIALS[name]
-        mesh.materials.append(make_material(name, color, rough, metal))
-    for mat in list(bpy.data.materials):
-        if mat.users == 0:
-            bpy.data.materials.remove(mat)
+    lo = Vector(map(min, *(v.co for v in b.verts)))
+    hi = Vector(map(max, *(v.co for v in b.verts)))
+    origin = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
+    bmesh.ops.translate(b, verts=b.verts, vec=-origin)
 
-    obj = bpy.data.objects.new("Airport", mesh)
-    coll = bpy.data.collections.get("Collection") or bpy.context.scene.collection
+    mesh = bpy.data.meshes.new(name)
+    b.to_mesh(mesh)
+    b.free()
+    for i in used:
+        mesh.materials.append(materials[i])
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = origin
     coll.objects.link(obj)
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
+    return obj
 
-    here = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else os.path.dirname(__file__)
-    out_dir = os.path.join(here, "out")
-    os.makedirs(out_dir, exist_ok=True)
+
+def remove_previous():
+    """Removes results of earlier runs (old single "Airport" object too)."""
+    coll = bpy.data.collections.get("Airport")
+    old = list(coll.objects) if coll else []
+    if bpy.data.objects.get("Airport"):
+        old.append(bpy.data.objects["Airport"])
+    for o in old:
+        mesh = o.data
+        bpy.data.objects.remove(o, do_unlink=True)
+        if mesh and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    if coll is None:
+        coll = bpy.data.collections.new("Airport")
+        bpy.context.scene.collection.children.link(coll)
+    return coll
+
+
+def export_obj(path, objects):
+    bpy.context.view_layer.update()
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    for o in objects:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
     bpy.ops.wm.obj_export(
-        filepath=os.path.join(out_dir, "airport.obj"),
+        filepath=path,
         export_selected_objects=True,
         export_triangulated_mesh=True,
         export_uv=True,
@@ -532,9 +606,86 @@ def main():
         forward_axis="NEGATIVE_Z",
         up_axis="Y",
     )
+
+
+def split_name(obj_name):
+    """"RunwayLight_07" -> ("RunwayLight", 7); "Terminal" -> ("Terminal", 0)."""
+    base, sep, num = obj_name.rpartition("_")
+    if sep and num.isdigit():
+        return base, int(num)
+    return obj_name, 0
+
+
+def export_parts(parts_dir, layout_path, objects):
+    """Exports every model once, in local space (object moved to the world
+    origin for the export), and writes the layout of all objects:
+        <name> <id> <x> <y> <z> <path>
+    Instances of one model have the same shape; T-junction fixing may have
+    added extra vertices on some of them, so the one with the fewest
+    vertices is exported."""
+    groups = {}
+    for obj, model in zip(objects, MODELS):
+        groups.setdefault(model, []).append(obj)
+
+    fmt = lambda c: f"{round(c, 4) + 0.0:g}"   # + 0.0 turns -0.0 into 0
+    lines = []
+    for model, objs in groups.items():
+        rep = min(objs, key=lambda o: len(o.data.vertices))
+        saved = rep.location.copy()
+        rep.location = (0.0, 0.0, 0.0)
+        export_obj(os.path.join(parts_dir, model + ".obj"), [rep])
+        rep.location = saved
+        path = PATH_PREFIX + "parts/" + model + ".obj"
+        for o in objs:
+            name, num = split_name(o.name)
+            x, y, z = o.location                # Blender Z-up -> OBJ/engine Y-up
+            lines.append(f"{name} {num} {fmt(x)} {fmt(z)} {fmt(-y)} {path}")
+    header = ["version0", "name id x y z path"]
+    with open(layout_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(header + lines) + "\n")
+    print(f"{len(groups)} unique models, {len(lines)} objects -> {layout_path}")
+
+
+def main():
+    ground()
+    part("Terminal")
+    terminal()
+    part("ControlTower")
+    control_tower()
+    part("Hangar")
+    hangar()
+    fuel_tanks()
+    part("Windsock")
+    windsock()
+    runway_lights()
+    trees()
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    fix_t_junctions()
+    bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="BEAUTY", ngon_method="BEAUTY")
+    planar_uvs(bm)
+
+    coll = remove_previous()
+    materials = [make_material(name, *MATERIALS[name]) for name in MAT_NAMES]
+    objects = [build_object(i, name, coll, materials) for i, name in enumerate(PARTS)]
+    bm.free()
+    for mat in list(bpy.data.materials):
+        if mat.users == 0:
+            bpy.data.materials.remove(mat)
+
+    here = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else os.path.dirname(__file__)
+    out_dir = os.path.join(here, "out")
+    parts_dir = os.path.join(out_dir, "parts")
+    os.makedirs(parts_dir, exist_ok=True)
+    for f in os.listdir(parts_dir):           # stale files of earlier runs
+        if f.endswith((".obj", ".mtl")):
+            os.remove(os.path.join(parts_dir, f))
+    export_parts(parts_dir, os.path.join(out_dir, "airport_layout.txt"), objects)
+    export_obj(os.path.join(out_dir, "airport.obj"), objects)
+
     if bpy.data.filepath:
         bpy.ops.wm.save_mainfile()
-    print(f"Airport: {len(mesh.polygons)} faces, {len(mesh.vertices)} verts")
+    for obj in objects:
+        print(f"{obj.name:14s} {len(obj.data.polygons):6d} faces  origin {tuple(round(c, 2) for c in obj.location)}")
 
 
 main()
